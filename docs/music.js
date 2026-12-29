@@ -1,0 +1,94 @@
+// An original score for every level. Each entry is a short loop read step by step.
+// Numbers are semitones above the root, arrays are chords, null is a rest.
+const _ = null;
+
+export const SCORES = [
+  // Yellow rooms: a music box that lost a few teeth.
+  { root: 392, step: 0.62, wave: 'sine', over: 4.02, attack: 0.005, length: 2.6, gain: 0.05, drift: 18,
+    seq: [0, _, 7, 3, _, _, 5, _, 3, _, _, _, -2, _, _, _] },
+  // Pools: a slow choir far away.
+  { root: 220, step: 4.8, wave: 'sine', over: 2, attack: 1.8, length: 6.5, gain: 0.03, drift: 7, vibrato: 4.6,
+    seq: [[0, 7, 16], [-3, 4, 12], [5, 9, 16], [-5, 2, 11]] },
+  // Parking: low brass and a metal tick.
+  { root: 55, step: 1.5, wave: 'sawtooth', over: 1.01, attack: 0.5, length: 3.2, gain: 0.035, drift: 4, cutoff: 420,
+    seq: [0, _, _, _, 1, _, _, _, 0, _, _, _, -4, _, _, _] },
+  // Heating: a machine that almost keeps time.
+  { root: 65, step: 0.34, wave: 'square', over: 1.5, attack: 0.004, length: 0.3, gain: 0.05, drift: 3, cutoff: 700,
+    seq: [0, 0, _, 0, _, _, 6, _, 0, 0, _, 0, _, 1, _, _] },
+  // Office: hold music, tape running slow.
+  { root: 262, step: 0.5, wave: 'triangle', over: 2, attack: 0.02, length: 1.4, gain: 0.038, drift: 30, cutoff: 1500,
+    seq: [[0, 4, 11], _, 7, 9, _, 11, [-3, 0, 7], _, 4, 2, _, _, [-7, -3, 4], _, 0, _, [-5, -1, 5], _, _, _] },
+  // Hotel: a waltz from an empty ballroom.
+  { root: 196, step: 0.58, wave: 'triangle', over: 3.01, attack: 0.01, length: 1.7, gain: 0.042, drift: 12, cutoff: 1800,
+    seq: [-12, [3, 7], [3, 7], -17, [3, 7], [3, 7], -16, [3, 8], [3, 8], -17, [2, 5], [2, 5]] },
+  // Lights out: glass bowed in the dark.
+  { root: 587, step: 3.4, wave: 'sine', over: 1.006, attack: 1.4, length: 5, gain: 0.018, drift: 25,
+    seq: [0, _, 1, _, _, -6, _, _] },
+  // Playroom: a counting song that gets one number wrong.
+  { root: 523, step: 0.42, wave: 'square', over: 2, attack: 0.005, length: 0.5, gain: 0.018, drift: 9, cutoff: 2400,
+    seq: [0, 0, 7, 7, 9, 9, 7, _, 5, 5, 4, 4, 2, 2, 1, _, _, _, _, _] },
+  // Suburb: somebody's lullaby through a window.
+  { root: 294, step: 0.85, wave: 'sine', over: 2, attack: 0.08, length: 2.4, gain: 0.04, drift: 14, cutoff: 900,
+    seq: [7, 3, _, 7, 3, _, 7, 10, 8, 5, _, _, 5, 2, _, _] },
+  // Field: a bright pad with one note that does not belong.
+  { root: 147, step: 3.6, wave: 'triangle', over: 2, attack: 1.2, length: 5.5, gain: 0.032, drift: 5,
+    seq: [[0, 7, 12, 16], [5, 9, 12, 17], [0, 7, 14, 16], [5, 9, 13, 17]] },
+  // Showroom 1990: a warm sales-floor tune, sagging.
+  { root: 175, step: 0.55, wave: 'sawtooth', over: 1.008, attack: 0.04, length: 1.5, gain: 0.022, drift: 38, cutoff: 1100, vibrato: 2.2,
+    seq: [[0, 4, 7, 11], _, _, 12, 11, _, 7, _, [-2, 2, 5, 9], _, _, 9, 7, _, 4, _, [-4, 0, 3, 7], _, _, _, _, _] },
+];
+
+export function createScore(ctx, index, outputs) {
+  const score = SCORES[index];
+  let step = 0;
+  let next = ctx.currentTime + 1;
+
+  function voice(semitone, when) {
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, when);
+    g.gain.linearRampToValueAtTime(score.gain, when + score.attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + score.length);
+    let tail = g;
+    if (score.cutoff) {
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = score.cutoff;
+      g.connect(f);
+      tail = f;
+    }
+    outputs.forEach((out) => tail.connect(out));
+    const drift = (Math.random() - 0.5) * score.drift;
+    for (const ratio of [1, score.over]) {
+      const o = ctx.createOscillator();
+      o.type = ratio === 1 ? score.wave : 'sine';
+      o.frequency.value = score.root * ratio * 2 ** (semitone / 12);
+      o.detune.value = drift;
+      if (score.vibrato) {
+        const lfo = ctx.createOscillator();
+        const depth = ctx.createGain();
+        lfo.frequency.value = score.vibrato;
+        depth.gain.value = 9;
+        lfo.connect(depth).connect(o.detune);
+        lfo.start(when);
+        lfo.stop(when + score.length);
+      }
+      o.connect(g);
+      o.start(when);
+      o.stop(when + score.length);
+    }
+  }
+
+  /** Call often; schedules whatever falls due in the next moment. `presence` sours the tune. */
+  return function tick(presence) {
+    if (next < ctx.currentTime) next = ctx.currentTime + 0.05;
+    while (next < ctx.currentTime + 0.3) {
+      const cell = score.seq[step % score.seq.length];
+      if (cell !== null) {
+        for (const semitone of [cell].flat()) voice(semitone, next);
+        if (Math.random() < presence * 0.12) voice([cell].flat()[0] + 6, next + score.step / 2);
+      }
+      step += 1;
+      next += score.step * (1 + presence * 0.12 * Math.random());
+    }
+  };
+}

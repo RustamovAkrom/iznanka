@@ -13,6 +13,7 @@ export function createPresence(world, config, say) {
   let level = 0.1;
   let timer = 9;
   let beat = 0;
+  let stare = 0;
   let echo = 0;
   let wasWalking = false;
   let prints = [];
@@ -101,6 +102,17 @@ export function createPresence(world, config, say) {
         timer = 14 - level * 8 + Math.random() * 10;
         const start = Math.floor(Math.random() * events.length);
         for (let k = 0; k < events.length && !events[(start + k) % events.length](player); k += 1);
+      }
+      // Toys and chairs are never seen moving, yet they end up facing you.
+      stare -= dt;
+      if (stare <= 0) {
+        stare = 1.5 + Math.random() * 3;
+        for (const item of world.furniture) {
+          const d = Math.hypot(item.position.x - player.x, item.position.z - player.z);
+          if (item.userData.radius && d > 4 && d < 26 && Math.random() < 0.35 && unseen(item.position, player)) {
+            item.rotation.y = Math.atan2(player.x - item.position.x, player.z - item.position.z);
+          }
+        }
       }
       beat -= dt;
       if (level > 0.45 && beat <= 0) { heartbeat((level - 0.4) * 0.8); beat = 1.3 - level * 0.45; }

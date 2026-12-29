@@ -1,6 +1,7 @@
 // Turns a grid from world.blood into a three.js scene.
 import * as THREE from 'three';
 import { texture, shadowTexture } from './textures.js';
+import { decorate } from './decor.js';
 
 export const CELL = 4.2;
 export const SIZE = 57;
@@ -44,12 +45,6 @@ const props = {
   car: () => [box(1.7, 0.62, 2.7, 0x565a5e, 0, 0.55, 0, { roughness: 0.95 }), box(1.55, 0.5, 1.4, 0x60646a, 0, 1.1, -0.15, { roughness: 0.95 }),
     ...[-0.8, 0.8].flatMap((x) => [-0.95, 0.95].map((z) => box(0.2, 0.55, 0.55, 0x0b0b0c, x, 0.28, z)))],
   block: () => [box(0.9, 0.9, 0.9, 0xc4586c, 0, 0.45, 0), box(0.55, 0.55, 0.55, 0x4d9b86, 0.1, 1.18, 0.05)],
-  ring: () => {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.17, 12, 28), new THREE.MeshStandardMaterial({ color: 0xff7a66, roughness: 0.35 }));
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.34;
-    return [ring];
-  },
   door: () => [box(0.14, 2.4, 0.14, 0xf2eee0, -0.6, 1.2, 0), box(0.14, 2.4, 0.14, 0xf2eee0, 0.6, 1.2, 0), box(1.34, 0.14, 0.14, 0xf2eee0, 0, 2.45, 0),
     box(1.05, 2.3, 0.07, 0x8a4a34, 0, 1.15, 0)],
 };
@@ -60,7 +55,7 @@ function makeProp(kind) {
   return group;
 }
 
-export function buildScene(config, grid) {
+export function buildScene(config, grid, level) {
   const scene = new THREE.Scene();
   const H = config.height;
   const [fogColor, fogDensity] = config.fog;
@@ -120,6 +115,7 @@ export function buildScene(config, grid) {
   }
 
   let waterTime = null;
+  const time = { value: 0 };
   if (water.length) {
     const material = new THREE.MeshStandardMaterial({ color: 0x38b8c0, transparent: true, opacity: 0.62, roughness: 0.04, metalness: 0.25 });
     waterTime = { value: 0 };
@@ -151,27 +147,26 @@ export function buildScene(config, grid) {
 
   if (!config.ceiling) scene.add(sky(config));
 
-  // Furniture stands on prop cells; a few extra pieces wait in the open.
-  const furniture = [];
+  // Furniture on prop cells; the grid already makes it solid.
+  const parked = [];
   if (config.prop) {
     for (let i = 0; i < SIZE * SIZE; i += 1) {
-      const loose = (grid[i] === 0 || grid[i] === 3) && (i * 7919) % 97 === 0 && i > SIZE * 3;
-      if (grid[i] !== 4 && !loose) continue;
+      if (grid[i] !== 4) continue;
       const item = makeProp(config.prop);
       const [px, pz] = at(i);
       item.position.set(px, 0, pz);
       item.rotation.y = ((i * 37) % 4) * (Math.PI / 2);
-      item.userData.loose = loose && config.prop !== 'car';
       scene.add(item);
-      furniture.push(item);
+      parked.push(item);
     }
   }
+  if (config.wall !== 'house' && !config.grass) addSkirting(scene, grid);
 
   if (config.doors) addDoors(scene, grid);
   if (config.pipes) addPipes(scene, grid, H);
   const lamps = addLamps(scene, config, grid);
-  const { goo, drops } = addGoo(scene, grid, config.ceiling ? H : 0);
-  return { scene, furniture, lamps, waterTime, goo, drops };
+  const { furniture, goo, wet, dust } = decorate(scene, config, level, grid, time);
+  return { scene, furniture: parked.concat(furniture), lamps, waterTime, time, goo, wet, dust };
 }
 
 function sky(config) {
@@ -179,7 +174,7 @@ function sky(config) {
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: { night: { value: night }, horizon: { value: new THREE.Color(config.fog[0]) } },
-    vertexShader: 'varying vec3 d; void main() { d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    vertexShader: 'varying vec3 d; void main() { d = normalize(position); gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position.z = gl_Position.w * 0.9999; }',
     fragmentShader: `uniform float night; uniform vec3 horizon; varying vec3 d;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -200,7 +195,7 @@ function sky(config) {
       }`,
   });
   const dome = new THREE.Mesh(new THREE.SphereGeometry(200, 32, 16), material);
-  dome.position.set(SPAN / 2, 0, SPAN / 2);
+  dome.frustumCulled = false;
   return dome;
 }
 
@@ -230,6 +225,19 @@ function addPipes(scene, grid, H) {
   const pipe = new THREE.CylinderGeometry(0.12, 0.12, CELL, 10);
   pipe.rotateX(Math.PI / 2);
   scene.add(instances(pipe, new THREE.MeshStandardMaterial({ color: 0x6b4634, metalness: 0.7, roughness: 0.4 }), along, false));
+}
+
+/** Dark skirting boards: they give walls a base and a scale. */
+function addSkirting(scene, grid) {
+  const boards = [];
+  for (let i = SIZE; i < SIZE * (SIZE - 1); i += 1) {
+    if (grid[i] === 1) continue;
+    const [px, pz] = at(i);
+    for (const [dx, dy, turn] of [[0, -1, 0], [1, 0, Math.PI / 2], [0, 1, 0], [-1, 0, Math.PI / 2]]) {
+      if (grid[i + dx + dy * SIZE] === 1) boards.push([px + dx * (CELL / 2 - 0.02), 0.09, pz + dy * (CELL / 2 - 0.02), 0, turn]);
+    }
+  }
+  scene.add(instances(new THREE.BoxGeometry(CELL, 0.18, 0.05), new THREE.MeshStandardMaterial({ color: 0x18130c, roughness: 0.6 }), boards, false));
 }
 
 /** Glowing fixtures everywhere; only the nearest ones get a real light (see `relight`). */
@@ -304,77 +312,6 @@ export function switchLamp(lamps, index, on) {
   if (on) lamps.off.delete(index); else lamps.off.add(index);
   lamps.fixtures.setColorAt(index, on ? lamps.tint : black);
   lamps.fixtures.instanceColor.needsUpdate = true;
-}
-
-/** A ragged blot, or with `drips` a stain that runs down a wall. */
-function blot(drips) {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const g = c.getContext('2d');
-  g.fillStyle = '#000';
-  g.fillRect(0, 0, 256, 256);
-  g.fillStyle = '#fff';
-  const circle = (x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
-  const cy = drips ? 70 : 128;
-  circle(128, cy, 52);
-  for (let i = 0; i < 46; i += 1) {
-    const a = i * 2.39996;
-    const d = 30 + ((i * 37) % 60);
-    circle(128 + Math.cos(a) * d, cy + Math.sin(a) * d * (drips ? 0.6 : 1), 5 + ((i * 13) % 19));
-  }
-  for (let i = 0; drips && i < 9; i += 1) {
-    const x = 70 + i * 14;
-    const length = 40 + ((i * 71) % 130);
-    g.fillRect(x, cy, 4 + (i % 3) * 2, length);
-    circle(x + 3, cy + length, 6 + (i % 3));
-  }
-  return new THREE.CanvasTexture(c);
-}
-
-/** The black sludge: pools on the floor, stains on walls, slow drops from the ceiling. */
-function addGoo(scene, grid, H) {
-  const material = (map) => new THREE.MeshStandardMaterial({ color: 0x010102, roughness: 0.07, metalness: 0.55, alphaMap: map,
-    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-  const floor = material(blot(false));
-  const wall = material(blot(true));
-  const flat = new THREE.PlaneGeometry(1, 1);
-  const bead = new THREE.SphereGeometry(0.045, 8, 8);
-  const goo = [];
-  const drops = [];
-  const place = (mat, x, y, z, w, h, rx, ry) => {
-    const mesh = new THREE.Mesh(flat, mat);
-    mesh.position.set(x, y, z);
-    mesh.rotation.set(rx, ry, 0, 'YXZ');
-    mesh.scale.set(w, h, 1);
-    scene.add(mesh);
-  };
-  for (let i = SIZE; i < SIZE * (SIZE - 1); i += 1) {
-    if (grid[i] !== 0) continue;
-    const [px, pz] = at(i);
-    const roll = (i * 7331 + (i >> 3) * 977) % 101;
-    if (roll < 5 && i > SIZE * 3) {
-      const size = 1.4 + ((i * 17) % 10) / 4;
-      const x = px + (((i * 29) % 11) / 11 - 0.5) * 1.5;
-      const z = pz + (((i * 43) % 13) / 13 - 0.5) * 1.5;
-      place(floor, x, 0.014, z, size, size, -Math.PI / 2, i);
-      goo.push({ x, z, r: size * 0.32 });
-      if (H && drops.length < 24) {
-        place(floor, x, H - 0.012, z, size * 0.6, size * 0.6, Math.PI / 2, i * 2);
-        const mesh = new THREE.Mesh(bead, new THREE.MeshStandardMaterial({ color: 0x010102, roughness: 0.05, metalness: 0.6 }));
-        mesh.position.set(x, H, z);
-        mesh.scale.y = 1.8;
-        scene.add(mesh);
-        drops.push({ mesh, top: H, phase: (i % 17) / 17 });
-      }
-    }
-    const side = CELL / 2 - 0.012;
-    for (const [dx, dy, turn] of [[0, -1, 0], [-1, 0, Math.PI / 2]]) {
-      if (grid[i + dx + dy * SIZE] !== 1 || (i * 13 + dx * 7) % 17 !== 0) continue;
-      const height = H ? Math.min(H, 3.2) : 3;
-      place(wall, px + dx * side, height / 2 + (H ? H - height : 0.6), pz + dy * side, 2.2, height, 0, turn);
-    }
-  }
-  return { goo, drops };
 }
 
 export function disposeScene(scene) {

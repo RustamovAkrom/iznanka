@@ -7,6 +7,8 @@ import { createPresence } from './presence.js';
 import { startAudio, setVolume, pauseAudio, playLevel, updateAudio, footstep, chime, thud } from './audio.js';
 import { camera, torch, mount, draw } from './render.js';
 import { input, isTouch, lock, locked } from './input.js';
+import { createCompass } from './compass.js';
+import { createSurvival } from './survival.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'iznanka';
@@ -114,19 +116,22 @@ function load(index) {
   if (world) disposeScene(world.scene);
   const config = LEVELS[index];
   const layout = generate(index, save.run * 97 + index);
-  const built = buildScene(config, layout.grid);
+  const built = buildScene(config, layout.grid, index);
   world = { ...built, index, config, grid: layout.grid, found: 0 };
   world.notes = addNotes(built.scene, layout.notes);
   world.exit = addExit(built.scene, layout.exit, config);
   world.balls = config.balls ? addBalls(built.scene, layout.grid, config.balls) : [];
   world.presence = createPresence(world, config, say);
+  world.compass = createCompass(layout.grid, $('needle'), $('range'));
+  world.survival = createSurvival(built.scene, layout.grid, layout.start, say);
+  world.start = layout.start;
   Object.assign(player, { x: layout.start.x, z: layout.start.z, y: 0, vx: 0, vy: 0, vz: 0, pitch: 0 });
   // Face whichever way has more room.
   player.yaw = layout.grid[1 * SIZE + 3] === 1 ? Math.PI : -Math.PI / 2;
   torch.intensity = config.dark ? 40 : 0;
   lightTimer = 0;
   mount(built.scene, config);
-  playLevel(config);
+  playLevel(config, index);
   $('place').textContent = `Уровень ${index + 1} из ${LEVELS.length}. ${config.name}`;
   report();
   say(config.intro, 8);
@@ -150,7 +155,10 @@ function move(dt) {
   side /= length;
   const wading = world.grid[Math.floor(player.z / CELL) * SIZE + Math.floor(player.x / CELL)] === 3 && player.y < 0.3;
   const inGoo = player.y < 0.1 && world.goo.some((g) => Math.hypot(player.x - g.x, player.z - g.z) < g.r);
-  const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(input.stickX, input.stickY) > 0.95 ? 6.4 : 3.6) * (wading ? 0.6 : 1) * (inGoo ? 0.45 : 1);
+  const { state } = world.survival;
+  const running = !state.tired && (keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(input.stickX, input.stickY) > 0.95);
+  player.running = running && Math.hypot(player.vx, player.vz) > 4;
+  const speed = (running ? 6.4 : 3.6) * (wading ? 0.6 : 1) * (inGoo ? 0.45 : 1);
   const sin = Math.sin(player.yaw);
   const cos = Math.cos(player.yaw);
   const ease = 1 - Math.exp(-(player.y > 0.01 ? 2 : 11) * dt);
@@ -164,8 +172,9 @@ function move(dt) {
       const dx = player.x - item.position.x;
       const dz = player.z - item.position.z;
       const d = Math.hypot(dx, dz);
-      // Loose furniture is solid too; the pieces on prop cells are handled by the grid.
-      if (item.userData.loose && d < 0.7 && d > 0.001) { player.x += (dx / d) * (0.7 - d); player.z += (dz / d) * (0.7 - d); }
+      // Loose things are solid too; the pieces on prop cells are handled by the grid.
+      const reach = item.userData.radius + 0.34;
+      if (item.userData.loose && d < reach && d > 0.001) { player.x += (dx / d) * (reach - d); player.z += (dz / d) * (reach - d); }
     }
   }
   if (input.jump && player.y <= 0) player.vy = 3.6;
@@ -179,13 +188,14 @@ function move(dt) {
   }
   if (input.torch) torch.intensity = torch.intensity ? 0 : 40;
   input.torch = false;
+  if (state.battery === 0) torch.intensity = 0;
 
   const walked = Math.hypot(player.vx, player.vz);
   const walking = walked > 0.6 && player.y === 0;
   if (walking) {
     const before = Math.floor(stride / Math.PI);
     stride += walked * dt * 2.1;
-    if (Math.floor(stride / Math.PI) !== before) footstep(inGoo ? 'goo' : wading ? 'water' : world.config.surface);
+    if (Math.floor(stride / Math.PI) !== before) footstep(inGoo ? 'goo' : wading || world.wet.some((w) => Math.hypot(player.x - w.x, player.z - w.z) < w.r) ? 'water' : world.config.surface);
   }
   const bob = save.calm || !walking ? 0 : Math.sin(stride * 2) * 0.035;
   camera.position.set(player.x, 1.6 + player.y + bob, player.z);
@@ -240,13 +250,29 @@ function goals(dt) {
   const gap = Math.hypot(player.x - exit.spot.x, player.z - exit.spot.z);
   if (exit.open && gap < 1 && !changing) advance();
 
-  // The needle points at the closest thing still missing.
-  const targets = world.found < 3 ? world.notes.filter((n) => !n.taken).map((n) => n.spot) : [exit.spot];
-  const distance = (t) => Math.hypot(t.x - player.x, t.z - player.z);
-  const target = targets.reduce((a, b) => (distance(a) < distance(b) ? a : b));
-  const angle = Math.atan2(-(target.x - player.x), -(target.z - player.z)) - player.yaw;
-  $('needle').style.rotate = `${-angle}rad`;
-  $('range').textContent = `${Math.round(distance(target))} м`;
+  const missing = world.notes.filter((n) => !n.taken).map((n) => n.spot);
+  world.compass(player, world.found < 3 ? missing : [exit.spot], world.found < 3 ? 'Записка' : 'Дверь');
+}
+
+/** A short blackout, then the player is somewhere else. */
+async function blink(spot, line) {
+  changing = true;
+  $('fade').classList.add('dark');
+  await new Promise((resolve) => setTimeout(resolve, 1300));
+  Object.assign(player, { x: spot.x, z: spot.z, y: 0, vx: 0, vy: 0, vz: 0 });
+  $('fade').classList.remove('dark');
+  say(line, 5);
+  changing = false;
+}
+
+function survive(dt) {
+  const { survival } = world;
+  const sick = world.goo.some((g) => Math.hypot(player.x - g.x, player.z - g.z) < g.r + 1.5);
+  const event = survival.update(dt, time, player, { running: player.running, dark: world.config.dark, torchOn: torch.intensity > 0, sick });
+  if (event === 'noclip') blink(survival.somewhere(), 'Ты прошёл сквозь стену. Это другое место. Или то же самое.');
+  if (event === 'faint') blink(world.start, 'Ты очнулся там же, где вошёл. Записки всё ещё при тебе.');
+  for (const key of ['sanity', 'stamina', 'battery']) $(key).value = survival.state[key];
+  $('batteryRow').hidden = !world.config.dark && torch.intensity === 0;
 }
 
 function frame(now) {
@@ -262,12 +288,13 @@ function frame(now) {
     time += dt;
     const walking = changing ? false : move(dt);
     if (!changing) goals(dt);
+    if (!changing) survive(dt);
     moveBalls(dt);
-    // Black drops fall from the ceiling and start again.
-    for (const drop of world.drops) drop.mesh.position.y = drop.top - ((time * 0.45 + drop.phase) % 1) ** 2 * drop.top;
+    world.time.value = save.calm ? 0 : time;
+    world.dust.position.set(Math.sin(time * 0.11) * 0.4, Math.sin(time * 0.17) * 0.12, Math.cos(time * 0.09) * 0.4);
     $('capture').hidden = isTouch || locked();
     world.presence.update(dt, player, walking, world.found);
-    updateAudio(dt, world.presence.level);
+    updateAudio(world.presence.level);
   } else {
     // Behind the menu the camera slowly looks around.
     player.yaw += dt * 0.05;
@@ -278,7 +305,11 @@ function frame(now) {
   if (world.waterTime) world.waterTime.value = time;
   lightTimer -= dt;
   if (lightTimer <= 0) { lightTimer = 0.1; relight(world.lamps, player, save.calm ? 0 : time); }
-  draw(dt, time, running ? world.presence.level : 0.2, save.calm);
+  // The less of your mind is left, the more the picture swims.
+  const lost = Math.max(0, (50 - world.survival.state.sanity) / 50);
+  const fov = 74 + (save.calm ? 0 : Math.sin(time * 1.3) * lost * 5);
+  if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  draw(dt, time, running ? Math.max(world.presence.level, lost) : 0.2, save.calm);
 }
 
 function openMenu() {
@@ -307,7 +338,7 @@ function openMenu() {
 function enter(index) {
   startAudio(save.volume);
   pauseAudio(false);
-  if (!world || world.index !== index) load(index); else playLevel(world.config);
+  if (!world || world.index !== index) load(index); else playLevel(world.config, world.index);
   $('menu').hidden = true;
   $('hud').hidden = false;
   $('touch').hidden = !isTouch;
@@ -336,3 +367,4 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && run
 openMenu();
 load(Math.min(save.unlocked, LEVELS.length - 1));
 requestAnimationFrame(frame);
+

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Атмосферная игра о лиминальных пространствах: десять уровней, ни одного монстра и чувство, что за тобой следят.">
-<title>ИЗНАНКА — десять пустых мест</title>
+<meta name="description" content="Атмосферная игра о лиминальных пространствах: одиннадцать уровней, ни одного монстра и чувство, что за тобой следят.">
+<title>ИЗНАНКА — одиннадцать пустых мест</title>
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }</script>
 </head>
@@ -13,9 +13,14 @@
 <div id="hud" hidden>
   <div id="place"></div>
   <div id="notes"></div>
-  <div id="compass" aria-label="Направление к цели"><span id="needle">▲</span><span id="range"></span></div>
+  <div id="compass" aria-label="Направление к цели"><svg id="needle" viewBox="0 0 24 32" aria-hidden="true"><path d="M12 1 L22 15 L15.5 15 L15.5 31 L8.5 31 L8.5 15 L2 15 Z"/></svg><span id="range"></span></div>
   <div id="cross" aria-hidden="true"></div>
   <button type="button" id="menuButton">Меню</button>
+  <div id="bars">
+    <label>Рассудок <meter id="sanity" min="0" max="100" low="30" high="60" optimum="100" value="100"></meter></label>
+    <label>Дыхание <meter id="stamina" min="0" max="100" value="100"></meter></label>
+    <label id="batteryRow" hidden>Фонарь <meter id="battery" min="0" max="100" low="25" value="100"></meter></label>
+  </div>
 </div>
 <div id="capture" hidden>Кликни, чтобы захватить мышь</div>
 <div id="subtitle" role="status" aria-live="polite"></div>
@@ -29,7 +34,7 @@
 </div>
 <section id="menu" class="screen">
   <h1>ИЗНАНКА</h1>
-  <p class="lead">Десять пустых мест. Ни одного монстра. Но ты здесь не один.</p>
+  <p class="lead">Одиннадцать пустых мест. Ни одного монстра. Но ты здесь не один.</p>
   <button type="button" id="play">Войти</button>
   <div id="levels" aria-label="Открытые уровни"></div>
   <div class="settings">
@@ -39,7 +44,7 @@
     <label><input type="checkbox" id="calm"> Без качания камеры и мерцания</label>
   </div>
   <p class="help">WASD или стрелки — идти · мышь — смотреть · Shift — бежать · пробел — прыжок · F — фонарь · Esc — меню.<br>
-    Найди три записки, потом дверь со светом. Лучше в наушниках.<br>В игре мигают лампы: если это неприятно, включи «Без качания камеры и мерцания».</p>
+    Найди три записки, потом дверь со светом: стрелка ведёт по коридорам. Миндальная вода в бутылках возвращает рассудок. Дрожащее пятно на стене лучше не трогать. Или трогать. Лучше в наушниках.<br>В игре мигают лампы: если это неприятно, включи «Без качания камеры и мерцания».</p>
 </section>
 <script type="module" src="game.js"></script>
 </body>

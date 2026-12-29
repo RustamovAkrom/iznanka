@@ -146,6 +146,16 @@ const painters = {
     age(g, 6, 8);
   },
   houseGlow(g) { fill(g, '#000'); for (const x of [70, 320]) { g.fillStyle = '#ffb347'; g.fillRect(x, 240, 57, 52); g.fillRect(x + 63, 240, 57, 52); g.fillRect(x, 298, 57, 52); g.fillRect(x + 63, 298, 57, 52); } },
+  pastelwall(g) {
+    fill(g, '#cfa79c');
+    g.fillStyle = '#6fa39c'; g.fillRect(0, 330, S, 40);
+    g.fillStyle = '#b0705c'; g.fillRect(0, 370, S, S - 370);
+    for (let x = 0; x < S; x += 128) {
+      g.fillStyle = '#e4c8a8'; g.beginPath(); g.moveTo(x + 20, 330); g.lineTo(x + 64, 270); g.lineTo(x + 108, 330); g.fill();
+    }
+    age(g, 7, 14, '70,40,30');
+  },
+  terrazzo(g) { fill(g, '#b9ada0'); speckle(g, 5000, ['#8a6a62', '#5f7c78', '#e0d6c8', '#70645c'], 5); grid(g, 4, 4, 3, '#7a7068'); age(g, 3, 10, '50,30,20'); },
   road(g) { fill(g, '#24262c'); speckle(g, 20000, ['#1c1e24', '#33363e'], 3); age(g, 4, 12, '0,0,10'); },
   grass(g) { fill(g, '#5e8a34'); speckle(g, 30000, ['#4b7528', '#76a444', '#8cb04e', '#3f6422'], 3); age(g, 0, 14, '30,40,0'); },
 };

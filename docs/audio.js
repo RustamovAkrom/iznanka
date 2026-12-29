@@ -1,10 +1,11 @@
 // All sound is synthesised live with the Web Audio API.
+import { createScore } from './music.js';
 let ctx = null;
 let master = null;
 let bus = null; // everything belonging to the current level
 let wet = null;
 let level = null;
-let timer = 0;
+let score = null;
 let noise = null;
 
 export function startAudio(volume) {
@@ -52,7 +53,7 @@ function hiss(out, type, freq, q, gain, loop = true) {
   return { s, f, g };
 }
 
-export function playLevel(config) {
+export function playLevel(config, index) {
   if (!ctx) return;
   if (bus) {
     const old = bus;
@@ -72,9 +73,10 @@ export function playLevel(config) {
   if (config.hum) { tone('sine', config.hum, 0.035, bus); tone('triangle', config.hum * 2.01, 0.008, bus); }
   hiss(bus, 'lowpass', 260, 0.5, 0.05).s.start();
   // A low drone that beats against itself.
-  tone('sine', config.root / 4, 0.05, bus);
-  tone('sine', config.root / 4 + 0.35, 0.05, bus);
-  timer = 1;
+  const low = 36 + index * 2.5;
+  tone('sine', low, 0.045, bus);
+  tone('sine', low + 0.35, 0.045, bus);
+  score = createScore(ctx, index, [bus, wet]);
 }
 
 /** One soft, slightly detuned note of the level's slow melody. */
@@ -93,18 +95,8 @@ function note(freq, when, length, gain) {
   }
 }
 
-export function updateAudio(dt, presence) {
-  if (!ctx || !level || ctx.state !== 'running') return;
-  timer -= dt;
-  if (timer > 0) return;
-  timer = 1.6 + Math.random() * 3.4;
-  const step = level.scale[Math.floor(Math.random() * level.scale.length)];
-  const freq = level.root * 2 ** (step / 12) * (Math.random() < 0.3 ? 0.5 : 1);
-  const now = ctx.currentTime;
-  note(freq, now, 4.5, 0.05);
-  if (Math.random() < 0.35) note(freq * 1.5, now + 0.7, 3.5, 0.028);
-  // The wrong note: heard more the more you are watched.
-  if (Math.random() < presence * 0.6) note(freq * 2 ** (6 / 12), now + 0.3, 5, 0.035);
+export function updateAudio(presence) {
+  if (score && ctx.state === 'running') score(presence);
 }
 
 function panned(pan) {
