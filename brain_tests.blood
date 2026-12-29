@@ -93,7 +93,7 @@ test "the way round a wall leads through its gap" {
 fn onlooker(forest: bool, hunted: f64) -> Scene {
     Scene {
         at: Spot { x: 100.0, z: 100.0 }, yaw: 0.0, sanity: 100.0, exhausted: false,
-        hunted, forest, dimmable: true, calm: false
+        hunted, forest, dimmable: true, calm: false, prowled: true
     }
 }
 

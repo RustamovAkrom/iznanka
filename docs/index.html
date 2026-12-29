@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Атмосферная игра о лиминальных пространствах: двадцать два уровня и чувство, что за тобой следят.">
-<title>ИЗНАНКА — двадцать два пустых места</title>
+<meta name="description" content="Сюжетный хоррор о лиминальных пространствах: институт, пропавшие сотрудники и комнаты, построенные из чужой памяти.">
+<title>ИЗНАНКА — кассета № 47</title>
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }</script>
 </head>
@@ -30,6 +30,9 @@
 <div id="capture" hidden>Кликни, чтобы захватить мышь</div>
 <div id="subtitle" role="status" aria-live="polite"></div>
 <div id="fade" aria-hidden="true"></div>
+<div id="paper" role="status"><b id="paperHead"></b><p id="paperText"></p></div>
+<div id="cinema" hidden><h2 id="cinemaHead"></h2><p id="cinemaText" aria-live="polite"></p><small>Пробел — дальше · Esc — пропустить</small></div>
+<div id="choice" role="dialog" aria-labelledby="choiceText" hidden><p id="choiceText"></p><button type="button" id="choiceOff">Отключить Приёмник</button><button type="button" id="choiceStay">Остаться с ней</button></div>
 <div id="touch" hidden>
   <div id="stick"><div id="knob"></div></div>
   <div class="keys">
@@ -41,7 +44,7 @@
 </div>
 <section id="menu" class="screen">
   <h1>ИЗНАНКА</h1>
-  <p class="lead">Двадцать два пустых места. Но ты здесь не один.</p>
+  <p class="lead">Ноябрь 1991. Институт «Порог» молчит одиннадцатый день. Войди и отключи Приёмник.</p>
   <button type="button" id="play">Войти</button>
   <div id="levels" aria-label="Открытые уровни"></div>
   <div class="settings">

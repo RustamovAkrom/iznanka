@@ -69,6 +69,15 @@ export const SCORES = [
   // Dead mall: closing-time muzak, forgetting itself.
   { root: 208, step: 0.62, wave: 'triangle', over: 2.004, attack: 0.03, length: 1.8, gain: 0.032, drift: 46, cutoff: 1000, vibrato: 1.4,
     seq: [[0, 4, 9], _, 11, 12, _, _, [-5, 0, 4], _, 9, 7, _, _, _, [-7, -3, 2], _, _, _, _, _, _] },
+  // The institute: a calm test tone, repeating.
+  { root: 330, step: 1.4, wave: 'sine', over: 2, attack: 0.02, length: 1.1, gain: 0.02, drift: 2,
+    seq: [0, _, _, 7, _, _, _, _, 0, _, _, _] },
+  // The test sector: the same tone, gone wrong.
+  { root: 165, step: 0.9, wave: 'sawtooth', over: 1.01, attack: 0.05, length: 1.6, gain: 0.02, drift: 30, cutoff: 700,
+    seq: [0, _, 1, _, _, 6, _, _, -5, _, _, _] },
+  // Her room: the music box from the first rooms, whole at last.
+  { root: 392, step: 0.62, wave: 'sine', over: 4.02, attack: 0.005, length: 3, gain: 0.05, drift: 4,
+    seq: [0, 4, 7, 4, 5, 4, 2, _, 0, 4, 7, 12, 11, 7, 9, _] },
 ];
 
 export function createScore(ctx, index, outputs) {

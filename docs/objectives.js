@@ -1,13 +1,14 @@
 // Each place asks for something different before its door will open.
 import * as THREE from 'three';
-import { NOTES } from './levels.js';
+import { DOCS } from './docs.js';
+import { paper } from './cinema.js';
 import { switchLamp } from './scene.js';
 import { chime } from './audio.js';
 import { sfx } from './sfx.js';
 import { mat, glow, group, box, rod, ball, ring } from './kit.js';
 
 const KINDS = ['notes', 'deliver', 'freeze', 'valves', 'stare', 'phones', 'order', 'deliver', 'notes', 'notes', 'stare',
-  'notes', 'deliver', 'valves', 'freeze', 'freeze', 'order', 'phones', 'valves', 'order', 'phones', 'order'];
+  'notes', 'deliver', 'valves', 'freeze', 'freeze', 'order', 'phones', 'valves', 'order', 'phones', 'order', 'notes', 'valves', 'notes'];
 
 const COLORS = [['красный', 0xff3020], ['зелёный', 0x30e060], ['синий', 3174655]];
 
@@ -38,7 +39,7 @@ export function createObjective(world, level, spots, start, say) {
   };
 
   function progress() {
-    say(`«${NOTES[level][found]}»`, 6);
+    paper(...DOCS[level][found]);
     found += 1;
     chime(false);
   }

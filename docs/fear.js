@@ -3,7 +3,6 @@
 import * as THREE from 'three';
 import { switchLamp } from './scene.js';
 import { duck, tension, breath, sting, footstep, thud, whisper, heartbeat, play, panic } from './audio.js';
-import { chaser, face } from './screamer.js';
 import { sfx, beast } from './sfx.js';
 import { director } from './brain.js';
 
@@ -85,7 +84,7 @@ function figure() {
   return group;
 }
 
-export function createFear(world, say, { calm, caught }) {
+export function createFear(world, say, { calm, caught, monster }) {
   const { config } = world;
   const mind = director(world.index);
   const veil = document.getElementById('dread');
@@ -109,10 +108,9 @@ export function createFear(world, say, { calm, caught }) {
   let lastRun = 0;
   for (const shape of [watcher, runner]) shape.scale.setScalar(Math.min(1.12, (config.height - 0.2) / 2.2));
 
-  const thing = chaser(config.height);
-  world.scene.add(thing.group);
   let strobe = 0;
   let chasing = false;
+  let peeking = false;
   let menace = 0;
   let still = false;
   let dark = [];
@@ -182,20 +180,17 @@ export function createFear(world, say, { calm, caught }) {
     const far = Math.min(0.7, Math.hypot(x - player.x, z - player.z) / 40);
     if (event === CHASE_BEGINS) {
       chasing = true;
-      play('scream', { gain: 1.3, pan: pan(), distance: 0.25 });
+      monster.scream(1.3, pan(), 0.25);
       play('slam', { gain: 1.2, pan: pan(), delay: 0.25 });
       say('БЕГИ.', 2.5);
     }
-    thing.group.visible = on;
     document.body.classList.toggle('chased', on && !calm());
     if (on) {
-      thing.group.position.set(x, 0, z);
-      thing.group.rotation.y = Math.atan2(player.x - x, player.z - z);
-      thing.animate(performance.now() / 1000);
+      monster.place(x, z, player, true);
       const near = Math.max(0.35, Math.min(1, 1.25 - Math.hypot(x - player.x, z - player.z) / 18));
       panic(near);
       if (stomp) play('stomp', { gain: stomp, pan: pan(), distance: far });
-      if (Math.random() < dt * 0.35) play('scream', { gain: 0.8, pan: pan(), distance: far, variant: 2 });
+      if (Math.random() < dt * 0.3) monster.cry(0.9, pan(), far);
       // The tubes around you stutter, never faster than three times a second.
       strobe -= dt;
       if (strobe <= 0 && world.lamps && !calm()) {
@@ -206,13 +201,9 @@ export function createFear(world, say, { calm, caught }) {
     } else if (chasing) {
       chasing = false;
       panic(0);
+      monster.hide();
     }
-    if (event === CHASE_CAUGHT) {
-      face();
-      play('blow', { gain: 1.4 });
-      play('scream', { gain: 1.4, variant: 0 });
-      caught();
-    }
+    if (event === CHASE_CAUGHT) caught();
     if (event === CHASE_ESCAPED) {
       play('moan', { gain: 0.9, distance: 0.6 });
       say('Тишина. Оно потеряло тебя.', 4);
@@ -240,7 +231,8 @@ export function createFear(world, say, { calm, caught }) {
       chasing = false;
       panic(0);
       document.body.classList.remove('chased');
-      watcher.visible = eyes.visible = runner.visible = thing.group.visible = false;
+      watcher.visible = eyes.visible = runner.visible = false;
+      monster?.hide();
       duck(1, 2);
       tension(0);
     },
@@ -249,12 +241,22 @@ export function createFear(world, say, { calm, caught }) {
       rolling(dt, player);
       const [level, unease, edges, quiet, fade, peak, cue, cueSide, cueDistance, line, air, airSide, beat, step, shock, retreat,
         figureOn, figureX, figureZ, eyesState, eyesX, eyesZ, running, runX, runZ, spotX, spotZ, spotYaw, variant, chaseOn, chaseX, chaseZ, chaseEvent, stomp] = mind.step([dt, player.x, player.z, player.yaw, sanity, +exhausted,
-        world.hunt?.state.danger ?? 0, +!!world.hunt, +(nearby(player).length > 1), +calm()]);
+        world.hunt?.state.danger ?? 0, +!!world.hunt, +(nearby(player).length > 1), +calm(), +!!monster]);
       menace = level;
       still = quiet === 1 || chaseOn === 1;
       pursuit(dt, player, chaseOn === 1, chaseX, chaseZ, chaseEvent, stomp);
 
-      watcher.visible = figureOn === 1;
+      if (monster && chaseOn !== 1) {
+        if (figureOn === 1) {
+          if (!peeking) monster.cry(0.55, 0, 0.6);
+          monster.place(figureX, figureZ, player, false);
+        } else if (peeking) {
+          monster.hide();
+          play('whisper', { gain: 0.6 });
+        }
+        peeking = figureOn === 1;
+      }
+      watcher.visible = !monster && figureOn === 1;
       if (watcher.visible) {
         watcher.position.set(figureX, 0, figureZ);
         watcher.rotation.y = Math.atan2(player.x - figureX, player.z - figureZ);

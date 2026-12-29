@@ -78,3 +78,20 @@ body.chased #dread { box-shadow: inset 0 0 22vmax 6vmax rgb(90 0 0 / 75%); }
   #face.shown { animation-duration: 0.5s; }
   body.chased #view { animation: none; }
 }
+
+/* The story: tape cards, found papers, the last choice. */
+#cinema, #choice { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2rem; padding: 8vmin; text-align: center; color: #e6dcc4; font-family: ui-monospace, "Courier New", monospace; }
+#cinema[hidden], #choice[hidden] { display: none; }
+#cinema { background: repeating-linear-gradient(0deg, rgb(0 0 0 / 28%) 0 2px, transparent 2px 4px), rgb(3 3 4 / 86%); }
+#cinema h2 { margin: 0; font-size: clamp(1.2rem, 3.4vw, 2rem); letter-spacing: 0.16em; color: #d9b56a; text-transform: uppercase; }
+#cinema p { margin: 0; min-height: 7rem; max-width: 46rem; font-size: clamp(1rem, 2.4vw, 1.4rem); line-height: 1.6; white-space: pre-line; }
+#cinema small { position: absolute; bottom: 4vh; opacity: 0.5; }
+#choice { background: rgb(2 6 10 / 92%); }
+#choice p { max-width: 40rem; white-space: pre-line; line-height: 1.7; }
+#choice button { font: inherit; color: inherit; background: #101820; border: 1px solid #5a7a90; border-radius: 4px; padding: 0.7rem 1.4rem; cursor: pointer; min-width: 16rem; }
+#paper { position: fixed; left: 50%; bottom: 17vh; z-index: 20; width: min(30rem, 88vw); transform: translate(-50%, 1rem) rotate(-0.6deg); background: #d8cfb4; color: #241c12; padding: 0.9rem 1.2rem; box-shadow: 0 1rem 2.5rem rgb(0 0 0 / 60%); opacity: 0; pointer-events: none; transition: opacity 0.4s, transform 0.4s; font-family: ui-monospace, "Courier New", monospace; font-size: 0.95rem; }
+#paper.shown { opacity: 1; transform: translate(-50%, 0) rotate(-0.6deg); }
+#paper b { display: block; margin-bottom: 0.3rem; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: #7a2a1a; }
+#paper p { margin: 0; line-height: 1.5; }
+body.scare #hud, body.scare #subtitle { visibility: hidden; }
+body.scare #dread { box-shadow: inset 0 0 24vmax 8vmax rgb(100 0 0 / 80%); opacity: 1 !important; }

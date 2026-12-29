@@ -103,13 +103,13 @@ pub fn fear_new(seed: u32, level: u32) -> u64 {
     }
 }
 
-/// seen: dt, x, z, yaw, sanity, exhausted, hunted, forest, dimmable, calm.
+/// seen: dt, x, z, yaw, sanity, exhausted, hunted, forest, dimmable, calm, prowled.
 @export("fear_step")
 pub fn fear_step(handle: u64, grid: [u8], seen: [f64], mut out: [f64]) {
-    if grid.len() < SIZE * SIZE || seen.len() < 10 || out.len() < FEAR_OUT { return }
+    if grid.len() < SIZE * SIZE || seen.len() < 11 || out.len() < FEAR_OUT { return }
     let view = Scene {
         at: Spot { x: seen[1], z: seen[2] }, yaw: seen[3], sanity: seen[4], exhausted: bit(seen[5]),
-        hunted: seen[6], forest: bit(seen[7]), dimmable: bit(seen[8]), calm: bit(seen[9])
+        hunted: seen[6], forest: bit(seen[7]), dimmable: bit(seen[8]), calm: bit(seen[9]), prowled: bit(seen[10])
     }
     let f = std.hot.box_take<Fear>(handle)
     let c = f.step(grid, view, seen[0])

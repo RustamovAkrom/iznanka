@@ -321,7 +321,7 @@ export function decorate(scene, config, level, grid, time, taken) {
 
   const furniture = [];
   const things = [];
-  for (const [kind, count] of SETS[level] ?? LATE[level]) {
+  for (const [kind, count] of SETS[level] ?? LATE[level] ?? []) {
     for (let n = 0; n < count && free.length; n += 1) {
       const i = take();
       const [x, z] = at(i);

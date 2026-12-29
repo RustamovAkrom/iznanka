@@ -13,10 +13,14 @@ import { createLife } from './life.js';
 import { createObjective } from './objectives.js';
 import { createHunt } from './hunt.js';
 import { createFear } from './fear.js';
+import { createStalker } from './stalker.js';
+import { receiver, bedside } from './lab.js';
+import { ORDER, ACTS, HAUNTS, STAFF, PROLOGUE, ENDINGS, BEDSIDE } from './story.js';
+import { play as film, showing, skip, hidePaper } from './cinema.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'iznanka';
-const save = Object.assign({ full: true, unlocked: 0, run: 1, volume: 0.7, sense: 1, calm: matchMedia('(prefers-reduced-motion: reduce)').matches },
+const save = Object.assign({ full: true, chapter: 0, run: 1, volume: 0.7, sense: 1, calm: matchMedia('(prefers-reduced-motion: reduce)').matches },
   JSON.parse(localStorage.getItem(STORE) || '{}'));
 const persist = () => localStorage.setItem(STORE, JSON.stringify(save));
 
@@ -106,12 +110,23 @@ function moveBalls(dt) {
 }
 
 function load(index) {
+  // Leaving in the middle of an attack must not leave the player frozen in the next level.
+  if (world?.stalker?.scaring) {
+    changing = false;
+    document.body.classList.remove('scare');
+  }
   if (world) { world.water?.dispose(); world.hunt?.free(); world.fear.free(); disposeScene(world.scene); }
   const config = LEVELS[index];
-  const layout = generate(index, save.run * 97 + index);
+  const layout = generate(config.layout ?? index, save.run * 97 + index);
   const built = buildScene(config, layout.grid, index, [layout.start, layout.exit, ...layout.notes]);
   world = { ...built, index, config, grid: layout.grid, found: 0 };
   world.exit = addExit(built.scene, layout.exit, config);
+  if (config.core) {
+    // No door here: the bed and the rings stand where it would be.
+    world.exit.group.visible = false;
+    world.bed = bedside(built.scene, layout.exit);
+  }
+  if (config.lab) world.rings = receiver(built.scene, config.core ? layout.exit : { x: layout.start.x + 5, z: layout.start.z + 5 }, config.height);
   world.balls = config.balls ? addBalls(built.scene, layout.grid, config.balls) : [];
   world.presence = createPresence(world, config, say);
   world.compass = createCompass(layout.grid, $('needle'), $('range'));
@@ -122,7 +137,11 @@ function load(index) {
   $('healthRow').hidden = !world.hunt;
   $('blood').style.opacity = 0;
   $('crouch').hidden = !world.hunt;
-  world.fear = createFear(world, say, { calm: () => save.calm, caught: seized });
+  world.stalker = HAUNTS[index] ? createStalker(world, HAUNTS[index]) : null;
+  $('healthRow').hidden = !world.hunt && !world.stalker;
+  $('health').value = 100;
+  hidePaper();
+  world.fear = createFear(world, say, { calm: () => save.calm, caught: seized, monster: world.stalker });
   $('dread').style.opacity = 0;
   world.objective = createObjective(world, index, layout.notes, layout.start, say);
   Object.assign(player, { x: layout.start.x, z: layout.start.z, y: 0, vx: 0, vy: 0, vz: 0, pitch: 0 });
@@ -134,8 +153,9 @@ function load(index) {
   reflectRoom(built.scene, layout.start, config.reflect ?? 0.35);
   mount(built.scene, config);
   playLevel(config, index);
-  $('place').textContent = `Уровень ${index + 1} из ${LEVELS.length}. ${config.name}`;
+  $('place').textContent = `Глава ${ORDER.indexOf(index) + 1} из ${ORDER.length}. ${config.name}`;
   report();
+  if (world.stalker) setTimeout(() => world.index === index && world.stalker.cry(0.7, 0.4, 0.85), 14000);
   // The task is already on screen; the description follows it.
   setTimeout(() => world.index === index && say(config.intro, 7), 9000);
 }
@@ -223,20 +243,53 @@ async function advance() {
   thud(0);
   $('fade').classList.add('dark');
   await new Promise((resolve) => setTimeout(resolve, 1500));
-  const next = world.index + 1;
-  if (next >= LEVELS.length) {
-    save.run += 1;
-    persist();
-    load(0);
-    openMenu();
-    document.querySelector('.lead').textContent = 'Ты вышел из изнанки. Или она сделала вид, что отпустила. Следующий обход будет другим.';
-  } else {
-    save.unlocked = Math.max(save.unlocked, next);
-    persist();
-    load(next);
-  }
+  const position = ORDER.indexOf(world.index) + 1;
+  save.chapter = Math.max(save.chapter, position);
+  persist();
+  load(ORDER[position]);
+  $('fade').classList.remove('dark');
+  await chapter(position);
+  changing = false;
+}
+
+/** The cards before a level: the act it opens, then who was lost here. */
+function chapter(position) {
+  const index = ORDER[position];
+  const cards = [];
+  const act = ACTS.find((a) => a.from === position);
+  if (act) cards.push([act.title, act.line]);
+  const who = HAUNTS[index];
+  cards.push([`Глава ${position + 1}. ${LEVELS[index].name}`, who ? `Личное дело: ${STAFF[who]}.\nСтатус: не найден.` : LEVELS[index].intro]);
+  return film(cards, { onCard: (i) => { if (i === 0) thud(0); } });
+}
+
+/** At the bedside the only choice there ever was. */
+async function decide() {
+  changing = true;
+  hidePaper();
+  document.exitPointerLock?.();
+  $('choiceText').textContent = BEDSIDE;
+  $('choice').hidden = false;
+  const answer = await new Promise((resolve) => {
+    $('choiceOff').onclick = () => resolve('off');
+    $('choiceStay').onclick = () => resolve('stay');
+  });
+  $('choice').hidden = true;
+  $('fade').classList.add('dark');
+  if (answer === 'off') thud(0);
+  await film(ENDINGS[answer], { onCard: () => chime(answer === 'off') });
+  // Another tape, another rescuer.
+  save.run += 1;
+  save.chapter = 0;
+  save.seenIntro = false;
+  persist();
+  load(ORDER[0]);
   $('fade').classList.remove('dark');
   changing = false;
+  openMenu();
+  document.querySelector('.lead').textContent = answer === 'off'
+    ? 'Ты отключил Приёмник. Но кассета осталась. Можно посмотреть ещё раз.'
+    : 'Ты остался. Следующий спасатель уже в пути.';
 }
 
 /** Hunters, the forest around them, and what they do to you. */
@@ -273,11 +326,25 @@ function splatter() {
   $('blood').style.backgroundImage = `${spots.join(',')}, radial-gradient(ellipse at center, transparent 45%, rgb(90 0 0 / 80%) 100%)`;
 }
 
-/** The chaser got you. */
+/** The monster got you: it fills your sight, and takes its own share of your health. */
 function seized() {
-  const { state } = world.survival;
-  state.sanity = Math.max(5, state.sanity - 30);
-  blink(world.survival.somewhere(), 'Оно дотронулось до тебя. Ты не помнишь, как оказался здесь.');
+  const { stalker } = world;
+  changing = true;
+  hidePaper();
+  player.pitch = 0;
+  stalker.strike(() => {
+    const { state } = world.survival;
+    state.sanity = Math.max(5, state.sanity - 18);
+    const health = $('health').value - stalker.entry.damage;
+    if (health <= 0) {
+      $('health').value = 100;
+      world.fear.relax();
+      blink(world.start, `${stalker.entry.name} разрывает тебя. Ты очнулся у входа. Сорок седьмой раз? Сорок восьмой?`);
+    } else {
+      $('health').value = health;
+      blink(world.survival.somewhere(), `${stalker.entry.attack}. Ты вырвался и не помнишь как.`);
+    }
+  });
 }
 
 /** The E key: whatever is in front of you. */
@@ -306,7 +373,8 @@ function goals(dt, walking) {
     say('Где-то открылась дверь.', 4);
   }
   const gap = Math.hypot(player.x - exit.spot.x, player.z - exit.spot.z);
-  if (exit.open && gap < 1 && !changing) advance();
+  if (world.config.core) { if (exit.open && gap < 2.2 && !changing) decide(); }
+  else if (exit.open && gap < 1 && !changing) advance();
 
   const done = world.found >= 3;
   if (objective.blind && !done) {
@@ -349,7 +417,16 @@ function frame(now) {
     if (subtitleTimer <= 0) $('subtitle').classList.remove('shown');
   }
   if (!world) return;
-  if (running) {
+  world.rings?.spin(time + now / 1000, world.config.core && world.found >= 3 ? 2.5 : 1);
+  world.bed?.breathe(now / 1000);
+  if (running && world.stalker?.scaring) {
+    // Nothing else moves while it has you.
+    time += dt;
+    camera.position.set(player.x, 1.6 + player.y, player.z);
+    camera.rotation.set(0, player.yaw, 0);
+    world.stalker.frame(dt, camera, player, save.calm);
+    input.lookX = input.lookY = 0;
+  } else if (running && !showing()) {
     time += dt;
     const walking = changing ? false : move(dt);
     if (!changing) goals(dt, walking);
@@ -365,6 +442,8 @@ function frame(now) {
     if (!changing) world.fear.update(dt, player, { sanity: world.survival.state.sanity, exhausted: world.survival.state.tired });
     updateAudio(world.presence.level, dt);
   } else {
+    if (running) updateAudio(0.3, dt);
+    input.lookX = input.lookY = 0;
     // Behind the menu the camera slowly looks around.
     player.yaw += dt * 0.05;
     camera.position.set(player.x, 1.6, player.z);
@@ -383,6 +462,7 @@ function frame(now) {
 }
 
 function openMenu() {
+  skip();
   running = false;
   document.exitPointerLock?.();
   pauseAudio(true);
@@ -392,15 +472,16 @@ function openMenu() {
   $('subtitle').classList.remove('shown');
   $('hud').hidden = true;
   $('touch').hidden = true;
-  $('play').textContent = world && world.index === save.unlocked ? 'Продолжить' : 'Войти';
-  $('levels').replaceChildren(...LEVELS.map((level, i) => {
+  $('play').textContent = save.seenIntro ? 'Продолжить' : 'Начать';
+  $('levels').replaceChildren(...ORDER.map((index, i) => {
+    const level = LEVELS[index];
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = i + 1;
     button.title = level.name;
-    button.setAttribute('aria-label', `Уровень ${i + 1}: ${level.name}`);
-    button.disabled = i > save.unlocked;
-    button.addEventListener('click', () => enter(i));
+    button.setAttribute('aria-label', `Глава ${i + 1}: ${level.name}`);
+    button.disabled = i > save.chapter;
+    button.addEventListener('click', () => enter(index));
     return button;
   }));
 }
@@ -416,6 +497,7 @@ function enter(index) {
   document.activeElement?.blur();
   running = true;
   lock();
+  opening(index);
   // Full screen keeps the mouse inside the game.
   if (save.full && !isTouch) document.documentElement.requestFullscreen?.().then(lock).catch(() => {});
 }
@@ -428,14 +510,28 @@ $('calm').checked = save.calm;
 $('calm').addEventListener('change', () => { save.calm = $('calm').checked; persist(); });
 $('full').checked = save.full;
 $('full').addEventListener('change', () => { save.full = $('full').checked; persist(); });
-$('play').addEventListener('click', () => enter(world ? world.index : save.unlocked));
+$('play').addEventListener('click', () => enter(ORDER[save.chapter] ?? ORDER[0]));
+
+let told = null;
+/** The film before the first step; chapter cards when a level is begun from the menu. */
+async function opening(index) {
+  if (told === world) return;
+  told = world;
+  const position = ORDER.indexOf(index);
+  if (position === 0 && !save.seenIntro) {
+    await film(PROLOGUE, { onCard: (i) => (i === 3 ? thud(0) : chime(false)) });
+    save.seenIntro = true;
+    persist();
+  }
+  await chapter(position);
+}
 $('menuButton').addEventListener('click', openMenu);
 addEventListener('keydown', (e) => { if (e.code === 'Escape' && running) openMenu(); });
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && running && !isTouch) openMenu(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && running) openMenu(); });
 
 openMenu();
-load(Math.min(save.unlocked, LEVELS.length - 1));
+load(ORDER[Math.min(save.chapter, ORDER.length - 1)]);
 requestAnimationFrame(frame);
 
 
