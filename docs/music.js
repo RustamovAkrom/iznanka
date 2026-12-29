@@ -36,6 +36,36 @@ export const SCORES = [
   // Showroom 1990: a warm sales-floor tune, sagging.
   { root: 175, step: 0.55, wave: 'sawtooth', over: 1.008, attack: 0.04, length: 1.5, gain: 0.022, drift: 38, cutoff: 1100, vibrato: 2.2,
     seq: [[0, 4, 7, 11], _, _, 12, 11, _, 7, _, [-2, 2, 5, 9], _, _, 9, 7, _, 4, _, [-4, 0, 3, 7], _, _, _, _, _] },
+  // Library: a slow clavichord under the dust.
+  { root: 247, step: 0.7, wave: 'sawtooth', over: 2.003, attack: 0.004, length: 1.6, gain: 0.02, drift: 16, cutoff: 1300,
+    seq: [-12, 0, 3, 7, 3, _, -14, -2, 3, 5, 3, _, _, _] },
+  // Toy town: a wind-up march.
+  { root: 440, step: 0.28, wave: 'square', over: 3, attack: 0.003, length: 0.22, gain: 0.016, drift: 6, cutoff: 3000,
+    seq: [0, _, 4, _, 7, 7, 4, _, 5, _, 9, _, 7, _, _, _, 2, 2, 5, _, 4, _, _, _] },
+  // Laundry: the drums turn in five.
+  { root: 98, step: 0.45, wave: 'triangle', over: 2.01, attack: 0.02, length: 0.7, gain: 0.05, drift: 8, cutoff: 900,
+    seq: [0, 7, 12, 7, 10, 0, 7, 12, 7, 15] },
+  // School: a recorder learning, never finishing the tune.
+  { root: 587, step: 0.52, wave: 'sine', over: 2, attack: 0.04, length: 0.6, gain: 0.032, drift: 40, vibrato: 5,
+    seq: [4, 2, 0, 2, 4, 4, 4, _, 2, 2, 2, _, 4, 7, _, _, _, _] },
+  // Greenhouse: drops of a marimba.
+  { root: 330, step: 0.39, wave: 'sine', over: 3.93, attack: 0.003, length: 0.55, gain: 0.05, drift: 5,
+    seq: [0, _, 7, _, _, 9, 4, _, _, 12, _, 7, _, _, 2, _, _] },
+  // Manor: a minor sarabande on strings.
+  { root: 147, step: 1.3, wave: 'sawtooth', over: 1.005, attack: 0.35, length: 2.4, gain: 0.02, drift: 9, cutoff: 800, vibrato: 5.2,
+    seq: [[0, 7, 15], [0, 7, 15], [-2, 5, 14], [-4, 3, 12], [-5, 2, 11], _] },
+  // Metro: the announcement jingle that never gets to the words.
+  { root: 466, step: 0.36, wave: 'triangle', over: 2, attack: 0.01, length: 1.8, gain: 0.04, drift: 3,
+    seq: [7, 4, 0, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _] },
+  // Night water park: a bright synth heard under water.
+  { root: 131, step: 0.24, wave: 'sawtooth', over: 1.012, attack: 0.01, length: 0.5, gain: 0.022, drift: 20, cutoff: 650,
+    seq: [0, 7, 12, 16, 12, 7, -3, 4, 9, 12, 9, 4, -7, 0, 5, 9, 5, 0] },
+  // Cinema: the organ before a film that does not start.
+  { root: 175, step: 2.6, wave: 'square', over: 2, attack: 0.5, length: 3.4, gain: 0.012, drift: 4, cutoff: 1200, vibrato: 6,
+    seq: [[0, 4, 7], [1, 5, 8], [0, 4, 7], [-1, 3, 6], _] },
+  // Hospital: a monitor, and a hum that answers it.
+  { root: 880, step: 1.05, wave: 'sine', over: 1.001, attack: 0.002, length: 0.14, gain: 0.03, drift: 1,
+    seq: [0, 0, 0, 0, 0, 0, _, 0, 0, -12] },
 ];
 
 export function createScore(ctx, index, outputs) {

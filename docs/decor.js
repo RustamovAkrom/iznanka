@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { CELL, SIZE } from './scene.js';
 import { bird, bear } from './toys.js';
 import { addFungus } from './fungus.js';
+import { SETS_A } from './props_a.js';
+import { SETS_B } from './props_b.js';
 
 const material = (color, extra) => new THREE.MeshStandardMaterial({ color, roughness: 0.65, ...extra });
 
@@ -263,8 +265,9 @@ const SETS = [
   [['bear', 22]],
   [['mailbox', 34], ['swing', 8]],
   [['giantchair', 10], ['stairs', 9]],
-  [['lounge', 34], ['swallowed', 14], ['tv', 14], ['palm', 18], ['arch', 26], ['stretched', 10]],
+  [['lounge', 34], ['swallowed', 14], ['tv', 14], ['palm', 18], ['arch', 26]],
 ];
+const LATE = { ...SETS_A, ...SETS_B };
 
 /** Clusters of growth per level: only a few places are sick. */
 const SICK = [4, 0, 0, 14, 0, 0, 10, 0, 0, 0, 7];
@@ -301,30 +304,35 @@ function puddleMask() {
   return new THREE.CanvasTexture(c);
 }
 
-export function decorate(scene, config, level, grid, time) {
+export function decorate(scene, config, level, grid, time, taken) {
   let seed = 1234 + level * 97;
   const rnd = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
   const open = [];
-  for (let i = SIZE * 4; i < SIZE * (SIZE - 1); i += 1) if (grid[i] === 0 || grid[i] === 3) open.push(i);
+  for (let i = SIZE * 4; i < SIZE * (SIZE - 1); i += 1) if ((grid[i] === 0 || grid[i] === 3) && !taken.has(i)) open.push(i);
   const free = [...open];
   const take = () => free.splice(Math.floor(rnd() * free.length), 1)[0];
   const at = (i) => [((i % SIZE) + 0.5) * CELL, (Math.floor(i / SIZE) + 0.5) * CELL];
 
   const furniture = [];
-  for (const [kind, count] of SETS[level]) {
+  const things = [];
+  for (const [kind, count] of SETS[level] ?? LATE[level]) {
     for (let n = 0; n < count && free.length; n += 1) {
       const i = take();
       const [x, z] = at(i);
-      const [item, radius] = pieces[kind](rnd);
+      // Early pieces are [object, radius]; later ones also carry behaviour.
+      const made = typeof kind === 'function' ? kind(rnd) : pieces[kind](rnd);
+      const thing = Array.isArray(made) ? { object: made[0], radius: made[1] } : made;
+      const { object: item, radius } = thing;
       item.position.set(x, grid[i] === 3 && (kind === 'goose' || kind === 'duck') ? 0.1 : 0, z);
       item.rotation.y = Math.floor(rnd() * 4) * (Math.PI / 2) + (rnd() - 0.5) * 0.4;
       item.userData = { loose: radius > 0, radius };
       scene.add(item);
-      furniture.push(item);
+      things.push(thing);
+      if (!thing.body) furniture.push(item);
     }
   }
   // A door that opens onto the ceiling.
-  if (level === 0 || level === 10) {
+  if (level === 0) {
     for (let n = 0; n < 10 && free.length; n += 1) {
       const [x, z] = at(take());
       const g = new THREE.Group();
@@ -365,5 +373,5 @@ export function decorate(scene, config, level, grid, time) {
   const dust = new THREE.Points(geometry, new THREE.PointsMaterial({ color: 0xd8ceb0, size: 0.014, transparent: true, opacity: 0.45, depthWrite: false }));
   scene.add(dust);
 
-  return { furniture, goo, wet, dust };
+  return { furniture, things, goo, wet, dust };
 }

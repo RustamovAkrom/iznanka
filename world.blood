@@ -4,7 +4,7 @@ namespace liminal
 // the exit and all three notes can be reached from the start.
 
 pub const SIZE: u64 = 57
-pub const LEVELS: u64 = 11
+pub const LEVELS: u64 = 21
 
 pub const FLOOR: u8 = 0
 pub const WALL: u8 = 1
@@ -84,6 +84,91 @@ fn every(mut g: [u8], step: u64, cell: u8) {
     }
 }
 
+/// Hollow rectangle of wall with a three-cell opening in every side.
+fn ring(mut g: [u8], mut r: Rng, at: u64, side: u64) {
+    fill(mut g, at, at, side, 1, WALL)
+    fill(mut g, at, at + side - 1, side, 1, WALL)
+    fill(mut g, at, at, 1, side, WALL)
+    fill(mut g, at + side - 1, at, 1, side, WALL)
+    fill(mut g, at + 1 + r.below(side - 5), at, 3, 1, FLOOR)
+    fill(mut g, at + 1 + r.below(side - 5), at + side - 1, 3, 1, FLOOR)
+    fill(mut g, at, at + 1 + r.below(side - 5), 1, 3, FLOOR)
+    fill(mut g, at + side - 1, at + 1 + r.below(side - 5), 1, 3, FLOOR)
+}
+
+/// Small rooms in a lattice, each wall pierced by a one-cell doorway.
+fn cells_with_doors(mut g: [u8], mut r: Rng, step: u64) {
+    for k in 1..(SIZE - 3) / step + 1 {
+        fill(mut g, k * step, 1, 1, SIZE - 2, WALL)
+        fill(mut g, 1, k * step, SIZE - 2, 1, WALL)
+    }
+    for k in 1..(SIZE - 3) / step + 1 {
+        for m in 0..(SIZE - 3) / step + 1 {
+            let along = m * step + 1 + r.below(step - 1)
+            if along < SIZE - 1 && k * step < SIZE - 1 {
+                g[along * SIZE + k * step] = FLOOR
+                g[k * step * SIZE + along] = FLOOR
+            }
+        }
+    }
+}
+
+/// The ten later places, each with its own plan.
+fn shape_late(plan: u64, mut g: [u8], mut r: Rng) {
+    if plan == 0 {
+        // Library: long parallel stacks with gaps.
+        for k in 1..11 {
+            fill(mut g, 2, k * 5, SIZE - 4, 1, WALL)
+            for _ in 0..4 { fill(mut g, 2 + r.below(SIZE - 7), k * 5, 3, 1, FLOOR) }
+        }
+    } else if plan == 1 {
+        // Toy town: square blocks with wide streets.
+        for j in 0..5 {
+            for i in 0..5 { fill(mut g, 5 + i * 11, 5 + j * 11, 4 + r.below(3), 4 + r.below(3), WALL) }
+        }
+    } else if plan == 2 {
+        cells_with_doors(mut g, mut r, 8)
+    } else if plan == 3 {
+        cells_with_doors(mut g, mut r, 11)
+        scatter(mut g, mut r, 30, 1, 1, PILLAR)
+    } else if plan == 4 {
+        // Greenhouse: beds of water between paths.
+        for j in 0..6 {
+            for i in 0..6 { fill(mut g, 4 + i * 9, 4 + j * 9, 4, 4, WATER) }
+        }
+        scatter(mut g, mut r, 40, 1, 3, WALL)
+    } else if plan == 5 {
+        cells_with_doors(mut g, mut r, 9)
+        for _ in 0..8 { fill(mut g, 4 + r.below(42), 4 + r.below(42), 7, 7, FLOOR) }
+    } else if plan == 6 {
+        // Metro: platforms separated by long tracks of water.
+        for k in 0..5 {
+            fill(mut g, 1, 6 + k * 11, SIZE - 2, 3, WATER)
+            fill(mut g, 1, 10 + k * 11, SIZE - 2, 1, WALL)
+            for _ in 0..3 { fill(mut g, 2 + r.below(SIZE - 8), 10 + k * 11, 4, 1, FLOOR) }
+        }
+        every(mut g, 6, PILLAR)
+    } else if plan == 7 {
+        // Water park: one lagoon with dry islands.
+        fill(mut g, 4, 4, SIZE - 8, SIZE - 8, WATER)
+        for _ in 0..40 { fill(mut g, 4 + r.below(44), 4 + r.below(44), 3 + r.below(5), 3 + r.below(5), FLOOR) }
+        scatter(mut g, mut r, 30, 1, 5, WALL)
+    } else if plan == 8 {
+        // Cinema: rings within rings.
+        for k in 0..4 { ring(mut g, mut r, 4 + k * 6, SIZE - 8 - k * 12) }
+    } else {
+        // Hospital: a spine with wards to either side.
+        for k in 1..8 {
+            fill(mut g, 1, k * 7, SIZE - 2, 1, WALL)
+            for m in 0..5 { fill(mut g, 3 + m * 11 + r.below(5), k * 7, 2, 1, FLOOR) }
+        }
+        for m in 1..6 { fill(mut g, m * 9, 1, 1, SIZE - 2, WALL) }
+        for m in 1..6 {
+            for k in 0..8 { fill(mut g, m * 9, 2 + k * 7 + r.below(3), 1, 2, FLOOR) }
+        }
+    }
+}
+
 fn shape(level: u64, mut g: [u8], mut r: Rng) {
     if level == 0 {
         maze(mut g, mut r)
@@ -137,6 +222,8 @@ fn shape(level: u64, mut g: [u8], mut r: Rng) {
     } else if level == 9 {
         scatter(mut g, mut r, 50, 1, 5, WALL)
         scatter(mut g, mut r, 86, 1, 1, PILLAR)
+    } else if level > 10 {
+        shape_late(level - 11, mut g, mut r)
     } else {
         // Showrooms: large rooms joined by wide, off-centre openings.
         for k in 1..6 {

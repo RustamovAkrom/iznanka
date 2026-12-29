@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { texture, shadowTexture } from './textures.js';
 import { decorate } from './decor.js';
+import { createStructures } from './structures.js';
+import { createWater } from './water.js';
 
 export const CELL = 4.2;
 export const SIZE = 57;
@@ -55,7 +57,7 @@ function makeProp(kind) {
   return group;
 }
 
-export function buildScene(config, grid, level) {
+export function buildScene(config, grid, level, avoid) {
   const scene = new THREE.Scene();
   const H = config.height;
   const [fogColor, fogDensity] = config.fog;
@@ -104,7 +106,8 @@ export function buildScene(config, grid, level) {
     }
   }
   const tall = Math.max(1, H / 3);
-  const wallExtra = config.wall === 'house' ? { emissiveMap: texture('houseGlow', 1, 1), emissive: 0xffffff, emissiveIntensity: 1.3 } : {};
+  const lit = config.wall === 'house' ? 'houseGlow' : config.glow;
+  const wallExtra = lit ? { emissiveMap: texture(lit, 1, 1), emissive: 0xffffff, emissiveIntensity: 1.3 } : {};
   scene.add(instances(new THREE.BoxGeometry(CELL, H, CELL), surface(config.wall, config.wall === 'house' ? 1 : CELL / 3, config.wall === 'house' ? 1 : tall, wallExtra), walls));
   scene.add(instances(new THREE.BoxGeometry(0.96, H, 0.96), surface(config.pillar, 0.5, tall), pillars));
   scene.add(instances(new THREE.PlaneGeometry(CELL, 0.6), new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false }), shadows, false));
@@ -114,23 +117,14 @@ export function buildScene(config, grid, level) {
     scene.add(instances(new THREE.ConeGeometry(CELL * 0.72, 1.6, 4), new THREE.MeshStandardMaterial({ color: 0x2a2230 }), roofs, false));
   }
 
-  let waterTime = null;
   const time = { value: 0 };
+  let mirror = null;
+  const surfaces = [];
   if (water.length) {
-    const material = new THREE.MeshStandardMaterial({ color: 0x38b8c0, transparent: true, opacity: 0.62, roughness: 0.04, metalness: 0.25 });
-    waterTime = { value: 0 };
-    // Moving ripples: bend the lighting normal with a few travelling waves.
-    material.onBeforeCompile = (shader) => {
-      shader.uniforms.time = waterTime;
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;')
-        .replace('#include <project_vertex>', '#include <project_vertex>\nvAt = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;');
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;\nuniform float time;')
-        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-          vec2 wave = vec2(sin(vAt.x * 2.3 + time * 1.4) + sin((vAt.x + vAt.z) * 3.7 - time * 1.9),
-                           cos(vAt.z * 2.7 + time * 1.1) + cos((vAt.x - vAt.z) * 4.1 + time * 1.6));
-          normal = normalize(normal + (viewMatrix * vec4(wave.x, 0.0, wave.y, 0.0)).xyz * 0.07);`);
-    };
-    scene.add(instances(new THREE.PlaneGeometry(CELL, CELL), material, water, false));
+    mirror = createWater(config.water ?? 0x38b8c0);
+    const sheet = instances(new THREE.PlaneGeometry(CELL, CELL), mirror.material, water.map(([x, , z, turn]) => [x, 0.1, z, turn]), false);
+    scene.add(sheet);
+    surfaces.push(sheet);
   }
 
   if (config.grass) {
@@ -165,8 +159,16 @@ export function buildScene(config, grid, level) {
   if (config.doors) addDoors(scene, grid);
   if (config.pipes) addPipes(scene, grid, H);
   const lamps = addLamps(scene, config, grid);
-  const { furniture, goo, wet, dust } = decorate(scene, config, level, grid, time);
-  return { scene, furniture: parked.concat(furniture), lamps, waterTime, time, goo, wet, dust };
+  let seed = 77 + level * 13;
+  const rnd = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
+  const structures = createStructures(scene, grid, config, rnd);
+  // Nothing may stand on a note, the exit, a door or a deck.
+  const cellOf = (p) => Math.floor(p.z / CELL) * SIZE + Math.floor(p.x / CELL);
+  const taken = new Set(avoid.map(cellOf));
+  structures.doors.forEach((d) => taken.add(cellOf(d)));
+  for (const d of structures.decks) for (let dz = -1; dz <= 1; dz += 1) for (let dx = -1; dx <= 1; dx += 1) taken.add(cellOf({ x: d.x + dx * CELL, z: d.z + 1.6 + dz * CELL }));
+  const { furniture, things, goo, wet, dust } = decorate(scene, config, level, grid, time, taken);
+  return { scene, furniture: parked.concat(furniture), lamps, water: mirror, surfaces, structures, things, time, goo, wet, dust };
 }
 
 function sky(config) {

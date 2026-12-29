@@ -5,10 +5,11 @@ import { buildScene, relight, disposeScene, CELL, SIZE } from './scene.js';
 import { generate, collide } from './core.js';
 import { createPresence } from './presence.js';
 import { startAudio, setVolume, pauseAudio, playLevel, updateAudio, footstep, chime, thud } from './audio.js';
-import { camera, torch, mount, draw } from './render.js';
+import { camera, torch, mount, draw, renderer } from './render.js';
 import { input, isTouch, lock, locked } from './input.js';
 import { createCompass } from './compass.js';
 import { createSurvival } from './survival.js';
+import { createLife } from './life.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'iznanka';
@@ -113,10 +114,10 @@ function moveBalls(dt) {
 }
 
 function load(index) {
-  if (world) disposeScene(world.scene);
+  if (world) { world.water?.dispose(); disposeScene(world.scene); }
   const config = LEVELS[index];
   const layout = generate(index, save.run * 97 + index);
-  const built = buildScene(config, layout.grid, index);
+  const built = buildScene(config, layout.grid, index, [layout.start, layout.exit, ...layout.notes]);
   world = { ...built, index, config, grid: layout.grid, found: 0 };
   world.notes = addNotes(built.scene, layout.notes);
   world.exit = addExit(built.scene, layout.exit, config);
@@ -125,6 +126,7 @@ function load(index) {
   world.compass = createCompass(layout.grid, $('needle'), $('range'));
   world.survival = createSurvival(built.scene, layout.grid, layout.start, say);
   world.start = layout.start;
+  world.life = createLife(world, config, say);
   Object.assign(player, { x: layout.start.x, z: layout.start.z, y: 0, vx: 0, vy: 0, vz: 0, pitch: 0 });
   // Face whichever way has more room.
   player.yaw = layout.grid[1 * SIZE + 3] === 1 ? Math.PI : -Math.PI / 2;
@@ -161,13 +163,16 @@ function move(dt) {
   const speed = (running ? 6.4 : 3.6) * (wading ? 0.6 : 1) * (inGoo ? 0.45 : 1);
   const sin = Math.sin(player.yaw);
   const cos = Math.cos(player.yaw);
-  const ease = 1 - Math.exp(-(player.y > 0.01 ? 2 : 11) * dt);
+  const ease = 1 - Math.exp(-(player.y > world.life.ground(player.x, player.z) + 0.01 ? 2 : 11) * dt);
   player.vx += ((-sin * forward + cos * side) * speed - player.vx) * ease;
   player.vz += ((-cos * forward - sin * side) * speed - player.vz) * ease;
+  const { life } = world;
   for (let i = 0; i < 4; i += 1) {
+    const from = { x: player.x, z: player.z };
     player.x += (player.vx * dt) / 4;
     player.z += (player.vz * dt) / 4;
     collide(player, 0.34);
+    life.pushOut(player, 0.34);
     for (const item of world.furniture) {
       const dx = player.x - item.position.x;
       const dz = player.z - item.position.z;
@@ -176,13 +181,16 @@ function move(dt) {
       const reach = item.userData.radius + 0.34;
       if (item.userData.loose && d < reach && d > 0.001) { player.x += (dx / d) * (reach - d); player.z += (dz / d) * (reach - d); }
     }
+    // A ledge higher than a step is a wall.
+    if (life.ground(player.x, player.z) - player.y > 0.45) Object.assign(player, from);
   }
-  if (input.jump && player.y <= 0) player.vy = 3.6;
+  const floor = life.ground(player.x, player.z);
+  if (input.jump && player.y <= floor + 0.01) player.vy = 3.6;
   input.jump = false;
   player.vy -= 10 * dt;
   const falling = player.vy;
-  player.y = Math.max(0, player.y + player.vy * dt);
-  if (player.y === 0) {
+  player.y = Math.max(floor, player.y + player.vy * dt);
+  if (player.y === floor) {
     if (falling < -2) footstep(wading ? 'water' : world.config.surface, 0, 1.6);
     player.vy = 0;
   }
@@ -191,7 +199,7 @@ function move(dt) {
   if (state.battery === 0) torch.intensity = 0;
 
   const walked = Math.hypot(player.vx, player.vz);
-  const walking = walked > 0.6 && player.y === 0;
+  const walking = walked > 0.6 && player.y === floor;
   if (walking) {
     const before = Math.floor(stride / Math.PI);
     stride += walked * dt * 2.1;
@@ -223,6 +231,16 @@ async function advance() {
   }
   $('fade').classList.remove('dark');
   changing = false;
+}
+
+/** The E key: whatever is in front of you. */
+function interact() {
+  const offer = world.life.offer(player);
+  if (input.use) offer?.act();
+  input.use = false;
+  const next = world.life.offer(player);
+  $('hint').textContent = next ? (isTouch ? next.label : `E — ${next.label}`) : '';
+  $('use').disabled = !next;
 }
 
 function goals(dt) {
@@ -290,6 +308,8 @@ function frame(now) {
     if (!changing) goals(dt);
     if (!changing) survive(dt);
     moveBalls(dt);
+    if (!changing) interact();
+    world.life.update(dt, time, player);
     world.time.value = save.calm ? 0 : time;
     world.dust.position.set(Math.sin(time * 0.11) * 0.4, Math.sin(time * 0.17) * 0.12, Math.cos(time * 0.09) * 0.4);
     $('capture').hidden = isTouch || locked();
@@ -309,6 +329,7 @@ function frame(now) {
   const lost = Math.max(0, (50 - world.survival.state.sanity) / 50);
   const fov = 74 + (save.calm ? 0 : Math.sin(time * 1.3) * lost * 5);
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  world.water?.reflect(renderer, world.scene, camera, world.surfaces, time);
   draw(dt, time, running ? Math.max(world.presence.level, lost) : 0.2, save.calm);
 }
 
@@ -367,4 +388,5 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && run
 openMenu();
 load(Math.min(save.unlocked, LEVELS.length - 1));
 requestAnimationFrame(frame);
+
 

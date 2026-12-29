@@ -138,3 +138,24 @@ export function chime(up) {
   if (!bus) return;
   (up ? [0, 7, 12] : [0, 3]).forEach((s, i) => note(440 * 2 ** (s / 12), ctx.currentTime + i * 0.14, 2.2, 0.09));
 }
+
+/** One filtered burst of noise, for the sounds of things. */
+export function emit(type, freq, q, gain, length, pan, delay = 0) {
+  if (ctx?.state === 'running') burst(type, freq, q, gain, length, pan, delay);
+}
+
+/** One struck tone; `bend` above 1 makes it rise like a falling drop. */
+export function ping(freq, length, gain, pan, bend = 1, delay = 0) {
+  if (!bus || ctx.state !== 'running') return;
+  const t = ctx.currentTime + delay;
+  const o = ctx.createOscillator();
+  const g = ctx.createGain();
+  o.frequency.setValueAtTime(freq, t);
+  if (bend !== 1) o.frequency.exponentialRampToValueAtTime(freq * bend, t + length * 0.3);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(gain, t + 0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + length);
+  o.connect(g).connect(panned(pan));
+  o.start(t);
+  o.stop(t + length + 0.05);
+}
