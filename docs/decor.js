@@ -5,6 +5,7 @@ import { bird, bear } from './toys.js';
 import { addFungus } from './fungus.js';
 import { SETS_A } from './props_a.js';
 import { SETS_B } from './props_b.js';
+import { SETS_C } from './props_c.js';
 
 const material = (color, extra) => new THREE.MeshStandardMaterial({ color, roughness: 0.65, ...extra });
 
@@ -267,7 +268,7 @@ const SETS = [
   [['giantchair', 10], ['stairs', 9]],
   [['lounge', 34], ['swallowed', 14], ['tv', 14], ['palm', 18], ['arch', 26]],
 ];
-const LATE = { ...SETS_A, ...SETS_B };
+const LATE = { ...SETS_A, ...SETS_B, ...SETS_C };
 
 /** Clusters of growth per level: only a few places are sick. */
 const SICK = [4, 0, 0, 14, 0, 0, 10, 0, 0, 0, 7];

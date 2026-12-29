@@ -4,6 +4,8 @@ import { texture, shadowTexture } from './textures.js';
 import { decorate } from './decor.js';
 import { createStructures } from './structures.js';
 import { createWater } from './water.js';
+import { occlusion, wallOcclusion, relief } from './realism.js';
+import { architecture } from './architecture.js';
 
 export const CELL = 4.2;
 export const SIZE = 57;
@@ -15,7 +17,7 @@ export const center = (x, y) => new THREE.Vector3((x + 0.5) * CELL, 0, (y + 0.5)
 
 function surface(name, rx, ry, extra = {}) {
   const map = texture(name, rx, ry);
-  return new THREE.MeshStandardMaterial({ map, bumpMap: map, bumpScale: 1.2, roughness: 0.85, ...extra });
+  return new THREE.MeshStandardMaterial({ map, normalMap: relief(map), roughness: 0.82, ...extra });
 }
 
 function instances(geometry, material, placements, shadow = true) {
@@ -61,7 +63,7 @@ export function buildScene(config, grid, level, avoid) {
   const scene = new THREE.Scene();
   const H = config.height;
   const [fogColor, fogDensity] = config.fog;
-  const gloom = config.grass ? 0.62 : 0.5;
+  const gloom = config.grass ? 0.55 : 0.4;
   const haze = new THREE.Color(fogColor).multiplyScalar(gloom + 0.1);
   scene.fog = new THREE.FogExp2(haze, fogDensity * 0.9);
   scene.background = haze;
@@ -69,13 +71,13 @@ export function buildScene(config, grid, level, avoid) {
   scene.add(new THREE.HemisphereLight(skyColor, groundColor, skyPower * gloom));
 
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(SPAN, SPAN), surface(config.floor, SPAN / 3, SPAN / 3,
-    { roughness: config.floor === 'pooltile' ? 0.15 : 0.92 }));
+    { roughness: config.floorGloss ?? (config.floor === 'pooltile' ? 0.12 : 0.85), aoMap: occlusion(grid, false), aoMapIntensity: 1 }));
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(SPAN / 2, 0, SPAN / 2);
   floor.receiveShadow = true;
   scene.add(floor);
   if (config.ceiling) {
-    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(SPAN, SPAN), surface(config.ceiling, SPAN / 3, SPAN / 3));
+    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(SPAN, SPAN), surface(config.ceiling, SPAN / 3, SPAN / 3, { aoMap: occlusion(grid, true) }));
     ceiling.rotation.x = Math.PI / 2;
     ceiling.position.set(SPAN / 2, H, SPAN / 2);
     scene.add(ceiling);
@@ -108,8 +110,8 @@ export function buildScene(config, grid, level, avoid) {
   const tall = Math.max(1, H / 3);
   const lit = config.wall === 'house' ? 'houseGlow' : config.glow;
   const wallExtra = lit ? { emissiveMap: texture(lit, 1, 1), emissive: 0xffffff, emissiveIntensity: 1.3 } : {};
-  scene.add(instances(new THREE.BoxGeometry(CELL, H, CELL), surface(config.wall, config.wall === 'house' ? 1 : CELL / 3, config.wall === 'house' ? 1 : tall, wallExtra), walls));
-  scene.add(instances(new THREE.BoxGeometry(0.96, H, 0.96), surface(config.pillar, 0.5, tall), pillars));
+  scene.add(instances(new THREE.BoxGeometry(CELL, H, CELL), surface(config.wall, config.wall === 'house' ? 1 : CELL / 3, config.wall === 'house' ? 1 : tall, { aoMap: wallOcclusion(), ...wallExtra }), walls));
+  scene.add(instances(config.round ? new THREE.CylinderGeometry(0.55, 0.55, H, 32) : new THREE.BoxGeometry(0.96, H, 0.96), surface(config.pillar, config.round ? 2 : 0.5, tall, { aoMap: wallOcclusion() }), pillars));
   scene.add(instances(new THREE.PlaneGeometry(CELL, 0.6), new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false }), shadows, false));
 
   if (config.wall === 'house') {
@@ -158,6 +160,7 @@ export function buildScene(config, grid, level, avoid) {
 
   if (config.doors) addDoors(scene, grid);
   if (config.pipes) addPipes(scene, grid, H);
+  architecture(scene, config, grid, level, time);
   const lamps = addLamps(scene, config, grid);
   let seed = 77 + level * 13;
   const rnd = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);

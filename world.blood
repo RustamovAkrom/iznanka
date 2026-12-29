@@ -4,7 +4,7 @@ namespace liminal
 // the exit and all three notes can be reached from the start.
 
 pub const SIZE: u64 = 57
-pub const LEVELS: u64 = 21
+pub const LEVELS: u64 = 22
 
 pub const FLOOR: u8 = 0
 pub const WALL: u8 = 1
@@ -156,6 +156,17 @@ fn shape_late(plan: u64, mut g: [u8], mut r: Rng) {
     } else if plan == 8 {
         // Cinema: rings within rings.
         for k in 0..4 { ring(mut g, mut r, 4 + k * 6, SIZE - 8 - k * 12) }
+    } else if plan == 10 {
+        // Dead mall: a cross of broad concourses between blocks of shops.
+        for j in 0..4 {
+            for i in 0..4 {
+                fill(mut g, 5 + i * 13, 5 + j * 13, 8, 8, WALL)
+                fill(mut g, 7 + i * 13, 7 + j * 13, 4, 4, FLOOR)
+                fill(mut g, 8 + i * 13 + r.below(2), 5 + j * 13, 2, 2, FLOOR)
+                fill(mut g, 8 + i * 13 + r.below(2), 11 + j * 13, 2, 2, FLOOR)
+            }
+        }
+        every(mut g, 12, PILLAR)
     } else {
         // Hospital: a spine with wards to either side.
         for k in 1..8 {

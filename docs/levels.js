@@ -122,3 +122,19 @@ NOTES.push(
   ['Мой ряд седьмой. Там уже сидят.', 'Плёнка кончилась, свет идёт.', 'В титрах моё имя дважды.'],
   ['Пациент выписан. Шаги остались.', 'Капельница считает вместо меня.', 'Если позвонит пост, не говори, где ты.'],
 );
+
+// The mall from which everybody has gone home.
+LEVELS.push({ name: 'Мёртвый торговый центр', intro: 'Витрины пусты. Объявление просит покупателя подойти к выходу. Это твоё имя.',
+  height: 5.2, wall: 'plaster', floor: 'terrazzo', ceiling: 'tiles', pillar: 'concrete', floorGloss: 0.16, round: true,
+  fog: [0x14120e, 0.045], sky: [0xd8d0c0, 0x181410, 0.55], lamp: [0xffe8c0, 14, 5, 'skylight'], exposure: 1.15,
+  reverb: 4, hum: 54, surface: 'tile', prop: null, decks: 5 });
+NOTES.push(['Распродажа: всё, что ты помнишь.', 'Эскалатор едет только вниз.', 'Магазин закрывается. Ты остаёшься.']);
+Object.assign(LEVELS[1], { round: true, reflect: 0.6 });
+Object.assign(LEVELS[7], { floorGloss: 0.35 });
+Object.assign(LEVELS[18], { reflect: 0.7 });
+
+// Gloomy, yet the way ahead must stay readable.
+for (const [index, exposure, fill] of [[0, 1.45, 1.6], [2, 1.75, 1.5], [3, 1.85, 1.2], [4, 1.8, 1.2], [13, 1.35, 1.2], [16, 2.1, 1.6], [19, 1.6, 1.1]]) {
+  LEVELS[index].exposure = exposure;
+  LEVELS[index].sky[2] *= fill;
+}

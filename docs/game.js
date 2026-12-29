@@ -1,15 +1,16 @@
 // Game flow: levels, walking and jumping, notes, the exit, balls, progress.
 import * as THREE from 'three';
-import { LEVELS, NOTES } from './levels.js';
+import { LEVELS } from './levels.js';
 import { buildScene, relight, disposeScene, CELL, SIZE } from './scene.js';
 import { generate, collide } from './core.js';
 import { createPresence } from './presence.js';
 import { startAudio, setVolume, pauseAudio, playLevel, updateAudio, footstep, chime, thud } from './audio.js';
-import { camera, torch, mount, draw, renderer } from './render.js';
+import { camera, torch, mount, draw, renderer, reflectRoom } from './render.js';
 import { input, isTouch, lock, locked } from './input.js';
 import { createCompass } from './compass.js';
 import { createSurvival } from './survival.js';
 import { createLife } from './life.js';
+import { createObjective } from './objectives.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'iznanka';
@@ -35,17 +36,6 @@ function say(text, seconds = 5) {
 
 function glowing(color, opacity = 1) {
   return new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, side: THREE.DoubleSide, toneMapped: false });
-}
-
-function addNotes(scene, spots) {
-  return spots.map((spot, i) => {
-    const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.44), glowing(0xfff4c8));
-    paper.position.set(spot.x, 1.15, spot.z);
-    const halo = new THREE.PointLight(0xffdc80, 2.5, 7, 1.5);
-    paper.add(halo);
-    scene.add(paper);
-    return { mesh: paper, spot, index: i, taken: false };
-  });
 }
 
 function addExit(scene, spot, config) {
@@ -119,7 +109,6 @@ function load(index) {
   const layout = generate(index, save.run * 97 + index);
   const built = buildScene(config, layout.grid, index, [layout.start, layout.exit, ...layout.notes]);
   world = { ...built, index, config, grid: layout.grid, found: 0 };
-  world.notes = addNotes(built.scene, layout.notes);
   world.exit = addExit(built.scene, layout.exit, config);
   world.balls = config.balls ? addBalls(built.scene, layout.grid, config.balls) : [];
   world.presence = createPresence(world, config, say);
@@ -127,20 +116,25 @@ function load(index) {
   world.survival = createSurvival(built.scene, layout.grid, layout.start, say);
   world.start = layout.start;
   world.life = createLife(world, config, say);
+  world.objective = createObjective(world, index, layout.notes, layout.start, say);
   Object.assign(player, { x: layout.start.x, z: layout.start.z, y: 0, vx: 0, vy: 0, vz: 0, pitch: 0 });
   // Face whichever way has more room.
   player.yaw = layout.grid[1 * SIZE + 3] === 1 ? Math.PI : -Math.PI / 2;
   torch.intensity = config.dark ? 40 : 0;
   lightTimer = 0;
+  relight(built.lamps, player, 0);
+  reflectRoom(built.scene, layout.start, config.reflect ?? 0.35);
   mount(built.scene, config);
   playLevel(config, index);
   $('place').textContent = `Уровень ${index + 1} из ${LEVELS.length}. ${config.name}`;
   report();
-  say(config.intro, 8);
+  // The task is already on screen; the description follows it.
+  setTimeout(() => world.index === index && say(config.intro, 7), 9000);
 }
 
 function report() {
-  $('notes').textContent = world.found < 3 ? `Записки: ${world.found} из 3` : 'Дверь открыта';
+  const { objective } = world;
+  $('notes').textContent = objective.found < 3 ? `${objective.label}: ${objective.found} из 3` : 'Дверь открыта';
 }
 
 function move(dt) {
@@ -243,19 +237,12 @@ function interact() {
   $('use').disabled = !next;
 }
 
-function goals(dt) {
-  for (const note of world.notes) {
-    if (note.taken) continue;
-    note.mesh.rotation.y += dt * 1.2;
-    note.mesh.position.y = 1.15 + Math.sin(time * 1.6 + note.index * 2) * 0.08;
-    if (Math.hypot(player.x - note.spot.x, player.z - note.spot.z) < 1.1) {
-      note.taken = true;
-      world.scene.remove(note.mesh);
-      say(`Записка: «${NOTES[world.index][world.found]}»`, 7);
-      world.found += 1;
-      chime(false);
-      report();
-    }
+function goals(dt, walking) {
+  const { objective } = world;
+  objective.update(dt, time, player, walking);
+  if (world.found !== objective.found) {
+    world.found = objective.found;
+    report();
   }
   const { exit } = world;
   if (!exit.open && world.found === 3) {
@@ -268,8 +255,14 @@ function goals(dt) {
   const gap = Math.hypot(player.x - exit.spot.x, player.z - exit.spot.z);
   if (exit.open && gap < 1 && !changing) advance();
 
-  const missing = world.notes.filter((n) => !n.taken).map((n) => n.spot);
-  world.compass(player, world.found < 3 ? missing : [exit.spot], world.found < 3 ? 'Записка' : 'Дверь');
+  const done = world.found >= 3;
+  if (objective.blind && !done) {
+    $('needle').style.opacity = 0.15;
+    $('range').textContent = 'Слушай звонок';
+  } else {
+    $('needle').style.opacity = 1;
+    world.compass(player, done ? [exit.spot] : objective.targets(player), done ? 'Дверь' : 'Цель');
+  }
 }
 
 /** A short blackout, then the player is somewhere else. */
@@ -305,7 +298,7 @@ function frame(now) {
   if (running) {
     time += dt;
     const walking = changing ? false : move(dt);
-    if (!changing) goals(dt);
+    if (!changing) goals(dt, walking);
     if (!changing) survive(dt);
     moveBalls(dt);
     if (!changing) interact();
@@ -388,5 +381,6 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && run
 openMenu();
 load(Math.min(save.unlocked, LEVELS.length - 1));
 requestAnimationFrame(frame);
+
 
 

@@ -66,6 +66,9 @@ export const SCORES = [
   // Hospital: a monitor, and a hum that answers it.
   { root: 880, step: 1.05, wave: 'sine', over: 1.001, attack: 0.002, length: 0.14, gain: 0.03, drift: 1,
     seq: [0, 0, 0, 0, 0, 0, _, 0, 0, -12] },
+  // Dead mall: closing-time muzak, forgetting itself.
+  { root: 208, step: 0.62, wave: 'triangle', over: 2.004, attack: 0.03, length: 1.8, gain: 0.032, drift: 46, cutoff: 1000, vibrato: 1.4,
+    seq: [[0, 4, 9], _, 11, 12, _, _, [-5, 0, 4], _, 9, 7, _, _, _, [-7, -3, 2], _, _, _, _, _, _] },
 ];
 
 export function createScore(ctx, index, outputs) {

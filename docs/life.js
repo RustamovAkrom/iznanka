@@ -35,6 +35,8 @@ export function createLife(world, config, say) {
 
   /** What pressing E would do right now. */
   function offer(player) {
+    const task = world.objective?.offer(player);
+    if (task) return task;
     if (physics.held) return { label: 'бросить', act: () => { physics.throwHeld(player); sound('plastic', player, player, 0.5); } };
     const door = structures.doorInReach(player);
     if (door) return { label: door.open ? 'закрыть дверь' : 'открыть дверь', act: () => structures.toggle(door, player) };
