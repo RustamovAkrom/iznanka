@@ -4,9 +4,10 @@ namespace liminal
 // passes what it sees as numbers and reads back numbers. The layouts below are mirrored in
 // docs/brain.js.
 
-/// health, danger, events, then for each hunter: x, z, yaw, stride, speed, rage, bite, sounds, mode.
-pub const PACK_OUT: u64 = 57
-pub const FEAR_OUT: u64 = 22
+/// health, danger, events, then for each hunter: x, z, yaw, stride, speed, rage, bite, sounds, mode;
+/// the flyer: x, height, z, yaw, flap, sounds; each grazer: x, z, yaw, stride, sounds.
+pub const PACK_OUT: u64 = 73
+pub const FEAR_OUT: u64 = 29
 
 fn bit(flag: f64) -> bool { flag != 0.0 }
 
@@ -28,6 +29,22 @@ fn report(pack: Pack, events: u64, mut out: [f64]) {
         out[base + 6] = a.bite
         out[base + 7] = a.sounds.to_f64()
         out[base + 8] = a.mode.to_f64()
+    }
+    let w = pack.flyer
+    out[57] = w.at.x
+    out[58] = w.height
+    out[59] = w.at.z
+    out[60] = w.yaw
+    out[61] = w.flap
+    out[62] = w.sounds.to_f64()
+    for i in 0..GRAZERS {
+        let g = pack.grazers[i]
+        let base = 63 + i * 5
+        out[base] = g.at.x
+        out[base + 1] = g.at.z
+        out[base + 2] = g.yaw
+        out[base + 3] = g.stride
+        out[base + 4] = g.sounds.to_f64()
     }
 }
 
@@ -119,6 +136,14 @@ pub fn fear_step(handle: u64, grid: [u8], seen: [f64], mut out: [f64]) {
     out[19] = if !f.eyes { 0.0 } else if f.age > 1.3 && f.age < 1.45 { 2.0 } else { 1.0 }
     out[20] = f.eyes_at.x
     out[21] = f.eyes_at.z
+    let dash = f.runner_at()
+    out[22] = flag(f.runner)
+    out[23] = dash.x
+    out[24] = dash.z
+    out[25] = f.spot.x
+    out[26] = f.spot.z
+    out[27] = f.spot_yaw
+    out[28] = f.variant.to_f64()
     std.hot.box_put(handle, move f)
 }
 

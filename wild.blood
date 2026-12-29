@@ -1,0 +1,137 @@
+namespace liminal
+
+// The rest of the forest: a winged reptile that betrays whoever it finds in the open, and two
+// huge plant eaters that only want to be left alone.
+
+pub const SOAR: u8 = 0
+pub const DIVE: u8 = 1
+pub const CLIMB: u8 = 2
+pub const SKY: f64 = 15.0
+pub const GRAZERS: u64 = 2
+
+pub const SCREECH: u64 = 32
+pub const CALL: u64 = 64
+pub const SWOOPED: u64 = 4
+
+@derive(Copy)
+pub struct Flyer {
+    at: Spot
+    height: f64
+    yaw: f64
+    flap: f64
+    round: Spot
+    angle: f64
+    mode: u8
+    rest: f64
+    cry: f64
+    sounds: u64
+}
+
+@derive(Copy)
+pub struct Grazer {
+    at: Spot
+    yaw: f64
+    goal: Spot
+    way: Spot
+    think: f64
+    stride: f64
+    voice: f64
+    sounds: u64
+}
+
+/// Can it pick the player out from above? Ferns hide, and a crouch hides at a distance.
+pub fn spotted_from_above(flyer: Spot, prey: Prey) -> bool {
+    if prey.hiding { return false }
+    distance(flyer, prey.at) < if prey.crouching { 12.0 } else { 34.0 }
+}
+
+/// Moves `from` towards `to` by at most `step`.
+fn approach(from: f64, to: f64, step: f64) -> f64 { from + std.f64.clamp(to - from, -step, step) }
+
+/// One step of the flyer. True when it has struck the player.
+pub fn Flyer.step(mut w: Flyer, mut r: Rng, prey: Prey, dt: f64, blind: bool) -> bool {
+    w.sounds = 0
+    let before = w.at
+    let struck = false
+    w.cry -= dt
+    if w.cry <= 0.0 {
+        w.sounds += SCREECH
+        w.cry = r.between(14.0, 30.0)
+    }
+    if w.mode == DIVE {
+        let d = distance(w.at, prey.at)
+        let pace = std.f64.min(d, 17.0 * dt)
+        if d > 0.001 { w.at = Spot { x: w.at.x + (prey.at.x - w.at.x) / d * pace, z: w.at.z + (prey.at.z - w.at.z) / d * pace } }
+        w.height = approach(w.height, 2.4, 11.0 * dt)
+        // Gone among the ferns in time, and it pulls out of the dive.
+        if prey.hiding {
+            w.mode = CLIMB
+        } else if d < 2.5 && w.height < 3.5 {
+            w.mode = CLIMB
+            struck = true
+            if w.sounds / SCREECH % 2 == 0 { w.sounds += SCREECH }
+        }
+    } else {
+        // Wide circles whose middle drifts after the player.
+        w.round = Spot { x: approach(w.round.x, prey.at.x, 2.0 * dt), z: approach(w.round.z, prey.at.z, 2.0 * dt) }
+        w.angle += dt * 0.32
+        let wanted = Spot { x: w.round.x + std.f64.cos(w.angle) * 24.0, z: w.round.z + std.f64.sin(w.angle) * 24.0 }
+        w.at = Spot { x: approach(w.at.x, wanted.x, 9.0 * dt), z: approach(w.at.z, wanted.z, 9.0 * dt) }
+        w.height = approach(w.height, SKY, 5.0 * dt)
+        if w.mode == CLIMB && w.height >= SKY - 0.5 {
+            w.mode = SOAR
+            w.rest = r.between(30.0, 50.0)
+        }
+        if w.mode == SOAR {
+            w.rest -= dt
+            if !blind && w.rest <= 0.0 && spotted_from_above(w.at, prey) {
+                w.mode = DIVE
+                w.sounds += if w.sounds / SCREECH % 2 == 0 { SCREECH } else { 0 }
+            }
+        }
+    }
+    if distance(before, w.at) > 0.001 { w.yaw = std.f64.atan2(w.at.x - before.x, w.at.z - before.z) }
+    w.flap += dt * if w.mode == CLIMB { 9.0 } else if w.mode == DIVE { 2.0 } else { 3.2 }
+    struck
+}
+
+pub fn Grazer.step(mut g: Grazer, grid: [u8], mut r: Rng, player: Spot, dt: f64, start: Spot) {
+    g.sounds = 0
+    let near = distance(g.at, player)
+    if near < 9.0 {
+        // It walks away from the small thing at its feet.
+        let d = std.f64.max(near, 0.01)
+        g.goal = Spot { x: g.at.x + (g.at.x - player.x) / d * 16.0, z: g.at.z + (g.at.z - player.z) / d * 16.0 }
+        g.goal = Spot { x: std.f64.clamp(g.goal.x, CELL * 2.0, CELL * (SIZE.to_f64() - 2.0)), z: std.f64.clamp(g.goal.z, CELL * 2.0, CELL * (SIZE.to_f64() - 2.0)) }
+    } else if distance(g.at, g.goal) < 4.0 {
+        g.goal = far_spot(grid, mut r, start)
+    }
+    g.think -= dt
+    if g.think <= 0.0 {
+        g.way = toward(grid, g.at, g.goal)
+        g.think = r.between(0.5, 0.9)
+    }
+    let wx = g.way.x - g.at.x
+    let wz = g.way.z - g.at.z
+    if std.f64.hypot(wx, wz) > 0.3 {
+        let off = std.f64.atan2(wx, wz) - g.yaw
+        g.yaw += std.f64.clamp(std.f64.atan2(std.f64.sin(off), std.f64.cos(off)), -dt * 1.2, dt * 1.2)
+        let pace = if near < 9.0 { 2.4 } else { 1.1 }
+        let p: [f64; 2] = [(g.at.x + std.f64.sin(g.yaw) * pace * dt) / CELL, (g.at.z + std.f64.cos(g.yaw) * pace * dt) / CELL]
+        resolve(mut p, grid, 0.38)
+        g.at = Spot { x: p[0] * CELL, z: p[1] * CELL }
+        let before = std.f64.floor(g.stride / std.f64.PI)
+        g.stride += pace * dt * 0.9
+        if std.f64.floor(g.stride / std.f64.PI) != before { g.sounds += STEP }
+    }
+    // Never through the player.
+    let close = distance(g.at, player)
+    if close < 2.4 && close > 0.01 {
+        g.at = Spot { x: player.x + (g.at.x - player.x) / close * 2.4, z: player.z + (g.at.z - player.z) / close * 2.4 }
+    }
+    g.voice -= dt
+    if g.voice <= 0.0 {
+        g.sounds += CALL
+        g.voice = r.between(12.0, 28.0)
+    }
+}

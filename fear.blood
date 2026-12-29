@@ -19,6 +19,13 @@ pub const BLACKOUT: u64 = 4
 pub const SLAM: u64 = 5
 pub const VOICE: u64 = 6
 pub const STALK: u64 = 7
+pub const RUNNER: u64 = 8
+pub const WRITING: u64 = 9
+pub const ROLL: u64 = 10
+pub const RING: u64 = 11
+
+pub const WRITINGS: u64 = 6
+pub const RUN_TIME: f64 = 0.8
 
 pub const CUE_STEP: u64 = 1
 pub const CUE_CREAK: u64 = 2
@@ -79,6 +86,14 @@ pub struct Fear {
     eyes: bool
     eyes_at: Spot
     steps: u64
+    level: u64
+    runner: bool
+    runner_from: Spot
+    runner_to: Spot
+    /// Where the last writing, ball or ringing was put, which way it faces, and which one it is.
+    spot: Spot
+    spot_yaw: f64
+    variant: u64
 }
 
 pub fn Fear.new(seed: u64, level: u64) -> Fear {
@@ -88,7 +103,8 @@ pub fn Fear.new(seed: u64, level: u64) -> Fear {
     Fear {
         rng, depth: std.f64.min(1.0, level.to_f64() / 21.0), phase: QUIET, left, cue: 0.0, menace: 0.0, tension: 0.0,
         veil: 0.0, beat: 0.0, air: 0.0, chased: 0.0, last: NONE, age: 0.0, seen: 0.0,
-        watcher: false, watcher_at: nowhere, eyes: false, eyes_at: nowhere, steps: 10
+        watcher: false, watcher_at: nowhere, eyes: false, eyes_at: nowhere, steps: 10,
+        level, runner: false, runner_from: nowhere, runner_to: nowhere, spot: nowhere, spot_yaw: 0.0, variant: 0
     }
 }
 
@@ -107,6 +123,7 @@ pub fn Fear.relax(mut f: Fear) {
     f.menace = 0.0
     f.watcher = false
     f.eyes = false
+    f.runner = false
     f.steps = 10
 }
 
@@ -148,6 +165,61 @@ pub fn step_time(i: u64) -> f64 {
     0.52 * (n + 1.0) - 0.035 * n * (n + 1.0) / 2.0
 }
 
+/// What can happen on this level: three old stand-bys and a mix of its own.
+pub fn repertoire(level: u64, forest: bool) -> Vec<u64> {
+    let pool: Vec<u64> = []
+    if forest {
+        pool.push(STALK)
+        pool.push(APPROACH)
+        pool.push(EYES)
+        return pool
+    }
+    pool.push(WATCHER)
+    pool.push(EYES)
+    pool.push(APPROACH)
+    pool.push(if level % 2 == 0 { SLAM } else { VOICE })
+    let extras: [u64; 5] = [BLACKOUT, RUNNER, WRITING, ROLL, RING]
+    for k in 0..3 { pool.push(extras[(level * 2 + k) % 5]) }
+    pool
+}
+
+/// The point where a look in `angle` first meets a wall, and the way that wall faces.
+pub fn wall_ahead(grid: [u8], from: Spot, angle: f64, reach: f64) -> Option<(Spot, f64)> {
+    let dx = -std.f64.sin(angle)
+    let dz = -std.f64.cos(angle)
+    loop (k: f64 = 0.2, last: Spot = from) {
+        if k > reach { break .None }
+        let p = Spot { x: from.x + dx * k, z: from.z + dz * k }
+        if !open_at(grid, p) {
+            if grid[cell_of(p)] != WALL { break .None }
+            let crossed_x = std.f64.floor(p.x / CELL) != std.f64.floor(last.x / CELL)
+            if crossed_x {
+                let edge = std.f64.floor((if dx > 0.0 { p.x } else { last.x }) / CELL) * CELL
+                let x = edge + if dx > 0.0 { -0.03 } else { 0.03 }
+                break .Some((Spot { x, z: p.z }, if dx > 0.0 { -std.f64.HALF_PI } else { std.f64.HALF_PI }))
+            }
+            let edge = std.f64.floor((if dz > 0.0 { p.z } else { last.z }) / CELL) * CELL
+            let z = edge + if dz > 0.0 { -0.03 } else { 0.03 }
+            break .Some((Spot { x: p.x, z }, if dz > 0.0 { std.f64.PI } else { 0.0 }))
+        }
+        continue(k + 0.1, p)
+    }
+}
+
+/// Two ends of a dash across the view, some way ahead.
+fn crossing(grid: [u8], mut r: Rng, view: Scene) -> Option<(Spot, Spot)> {
+    for _ in 0..60 {
+        let angle = view.yaw + r.between(-0.25, 0.25)
+        let d = r.between(9.0, 17.0)
+        let mid = Spot { x: view.at.x - std.f64.sin(angle) * d, z: view.at.z - std.f64.cos(angle) * d }
+        let turn = if r.below(2) == 0 { 4.0 } else { -4.0 }
+        let a = Spot { x: mid.x - std.f64.cos(angle) * turn, z: mid.z + std.f64.sin(angle) * turn }
+        let b = Spot { x: mid.x + std.f64.cos(angle) * turn, z: mid.z - std.f64.sin(angle) * turn }
+        if open_at(grid, mid) && sightline(grid, view.at, mid) && sightline(grid, a, b) { return .Some((a, b)) }
+    }
+    .None
+}
+
 fn try_peak(mut f: Fear, grid: [u8], view: Scene, peak: u64, mut cues: Cues) -> bool {
     if peak == WATCHER {
         let found = glimpse(grid, mut f.rng, view, 13.0, 28.0)
@@ -166,6 +238,30 @@ fn try_peak(mut f: Fear, grid: [u8], view: Scene, peak: u64, mut cues: Cues) -> 
         if !view.dimmable || view.calm { return false }
     } else if peak == SLAM {
         cues.sting = 0.5
+    } else if peak == RUNNER {
+        let found = crossing(grid, mut f.rng, view)
+        let .Some(ends) = found else { return false }
+        f.runner = true
+        f.runner_from = ends.0
+        f.runner_to = ends.1
+        cues.sting = 0.45
+    } else if peak == WRITING {
+        let turn = f.rng.between(-0.5, 0.5)
+        let found = wall_ahead(grid, view.at, view.yaw + turn, 16.0)
+        let .Some(face) = found else { return false }
+        // Too close and the player would watch it appear.
+        if distance(view.at, face.0) < 4.0 { return false }
+        f.spot = face.0
+        f.spot_yaw = face.1
+        f.variant = 1 + f.rng.below(WRITINGS)
+    } else if peak == ROLL {
+        let found = glimpse(grid, mut f.rng, view, 7.0, 12.0)
+        let .Some(p) = found else { return false }
+        f.spot = p
+    } else if peak == RING {
+        let d = f.rng.between(12.0, 20.0)
+        f.spot = Spot { x: view.at.x + std.f64.sin(view.yaw) * d, z: view.at.z + std.f64.cos(view.yaw) * d }
+        f.variant = 1 + f.rng.below(3)
     }
     f.age = 0.0
     true
@@ -173,14 +269,7 @@ fn try_peak(mut f: Fear, grid: [u8], view: Scene, peak: u64, mut cues: Cues) -> 
 
 /// Picks something that fits the place and was not used last time.
 fn strike(mut f: Fear, grid: [u8], view: Scene, mut cues: Cues) {
-    let choices: Vec<u64> = []
-    if view.forest {
-        choices.push(STALK)
-        choices.push(APPROACH)
-        choices.push(EYES)
-    } else {
-        for peak in WATCHER..STALK { choices.push(peak) }
-    }
+    let choices = repertoire(f.level, view.forest)
     let previous = f.last
     f.last = NONE
     let first = f.rng.below(choices.len())
@@ -210,6 +299,7 @@ fn props(mut f: Fear, view: Scene, dt: f64, mut cues: Cues) {
             }
         }
     }
+    if f.runner && f.age > RUN_TIME { f.runner = false }
     if f.eyes && (f.age > 2.8 || distance(view.at, f.eyes_at) < 8.0) { f.eyes = false }
     if f.steps < 9 && f.age >= step_time(f.steps) {
         cues.step = 0.3 + f.steps.to_f64() * 0.16
@@ -291,6 +381,11 @@ pub fn Fear.step(mut f: Fear, grid: [u8], view: Scene, dt: f64) -> Cues {
     let pulse = if view.calm { 0.0 } else { std.f64.max(0.0, f.beat) * 0.12 }
     f.veil = std.f64.clamp((f.menace - 0.2) * 0.8 + pulse * f.menace, 0.0, 0.85)
     cues
+}
+
+pub fn Fear.runner_at(f: Fear) -> Spot {
+    let t = std.f64.min(1.0, f.age / RUN_TIME)
+    Spot { x: f.runner_from.x + (f.runner_to.x - f.runner_from.x) * t, z: f.runner_from.z + (f.runner_to.z - f.runner_from.z) * t }
 }
 
 /// While true the small random happenings hold their breath too.

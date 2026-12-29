@@ -7,7 +7,7 @@ import { sfx, beast } from './sfx.js';
 import { director } from './brain.js';
 
 // As numbered in fear.blood.
-const BLACKOUT = 4, SLAM = 5, VOICE = 6, STALK = 7;
+const BLACKOUT = 4, SLAM = 5, VOICE = 6, STALK = 7, WRITING = 9, ROLL = 10, RING = 11;
 const CUE_STEP = 1, CUE_CREAK = 2, CUE_WHISPER = 3;
 
 const LINES = [
@@ -18,6 +18,46 @@ const LINES = [
   'Отпустило. Пока.', 'Ничего не было. Правда?', 'Дыши.', 'Оно отошло. Не ушло.',
   // The hunters give up.
   'Они потеряли след. Ненадолго.'];
+
+const WRITINGS = ['ОБЕРНИСЬ', 'ОНО СЧИТАЕТ ШАГИ', 'ТЫ УЖЕ БЫЛ ЗДЕСЬ', 'НЕ ВЕРЬ СТРЕЛКЕ', 'ТИШЕ', 'ВЫХОДА НЕ БЫЛО'];
+
+/** Words scratched on a transparent sheet, to be laid on a wall. */
+function scrawl() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 256;
+  const g = canvas.getContext('2d');
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.8),
+    new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.35, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  mesh.visible = false;
+  return {
+    mesh,
+    write(text) {
+      g.clearRect(0, 0, 1024, 256);
+      g.font = 'bold 92px Georgia, serif';
+      g.textAlign = 'center';
+      g.fillStyle = '#4a0604';
+      // Letter by letter, each a little crooked, as a finger would draw them.
+      const width = g.measureText(text).width;
+      let x = 512 - Math.min(980, width) / 2;
+      const squeeze = Math.min(1, 980 / width);
+      for (const letter of text) {
+        const w = g.measureText(letter).width * squeeze;
+        g.save();
+        g.translate(x + w / 2, 128 + (Math.random() - 0.5) * 22);
+        g.rotate((Math.random() - 0.5) * 0.16);
+        g.scale(squeeze, 1);
+        g.fillText(letter, 0, 0);
+        if (letter !== ' ' && Math.random() < 0.45) g.fillRect(-4 + Math.random() * 10, 0, 4, 30 + Math.random() * 90);
+        g.restore();
+        x += w;
+      }
+      map.needsUpdate = true;
+    },
+  };
+}
 
 const side = () => (Math.random() < 0.5 ? -0.85 : 0.85);
 
@@ -56,8 +96,16 @@ export function createFear(world, say, { calm }) {
     eyes.add(eye);
   }
   eyes.visible = false;
-  world.scene.add(watcher, eyes);
-  watcher.scale.setScalar(Math.min(1.12, (config.height - 0.2) / 2.2));
+  const writing = scrawl();
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.24, 20, 16), new THREE.MeshStandardMaterial({ color: 0x8a1c22, roughness: 0.35 }));
+  ball.castShadow = true;
+  ball.visible = false;
+  // A second figure for the dash, so it never disturbs the one that stands.
+  const runner = figure();
+  world.scene.add(watcher, runner, eyes, writing.mesh, ball);
+  let roll = null;
+  let lastRun = 0;
+  for (const shape of [watcher, runner]) shape.scale.setScalar(Math.min(1.12, (config.height - 0.2) / 2.2));
 
   let menace = 0;
   let still = false;
@@ -83,12 +131,40 @@ export function createFear(world, say, { calm }) {
       whisper(-0.9);
       setTimeout(() => whisper(0.9), 700);
     },
+    [WRITING](player, spot) {
+      writing.write(WRITINGS[spot.variant - 1]);
+      writing.mesh.position.set(spot.x, Math.min(1.5, config.height - 0.8), spot.z);
+      writing.mesh.rotation.y = spot.yaw;
+      writing.mesh.visible = true;
+      whisper(side());
+    },
+    [ROLL](player, spot) {
+      roll = { x: spot.x, z: spot.z, dx: player.x - spot.x, dz: player.z - spot.z, t: 0 };
+      sfx('rubber', spot, player, 1.4);
+    },
+    [RING](player, spot) {
+      sfx(['phone', 'piano', 'chime'][spot.variant - 1], spot, player, 2.5);
+    },
     // In the forest the only honest scare is an animal that is really there.
     [STALK](player) {
       beast('roar', behind(player, 14 + Math.random() * 10), player, 0.7);
       world.hunt.nudge(player);
     },
   };
+
+  /** The ball comes to rest a step short of the player. */
+  function rolling(dt, player) {
+    if (!roll) return;
+    roll.t = Math.min(1, roll.t + dt / 3.2);
+    const eased = (1 - (1 - roll.t) ** 2) * 0.86;
+    const x = roll.x + roll.dx * eased;
+    const z = roll.z + roll.dz * eased;
+    ball.visible = true;
+    ball.position.set(x, 0.24, z);
+    ball.rotation.x = (roll.dz * eased) / 0.24;
+    ball.rotation.z = -(roll.dx * eased) / 0.24;
+    if (roll.t === 1 && !roll.told) { roll.told = true; sfx('plastic', ball.position, player, 1); }
+  }
 
   function lamps(dt) {
     clock += dt;
@@ -108,14 +184,15 @@ export function createFear(world, say, { calm }) {
     relax() {
       mind.relax();
       menace = 0;
-      watcher.visible = eyes.visible = false;
+      watcher.visible = eyes.visible = runner.visible = false;
       duck(1, 2);
       tension(0);
     },
     update(dt, player, { sanity, exhausted }) {
       lamps(dt);
+      rolling(dt, player);
       const [level, unease, edges, quiet, fade, peak, cue, cueSide, cueDistance, line, air, airSide, beat, step, shock, retreat,
-        figureOn, figureX, figureZ, eyesState, eyesX, eyesZ] = mind.step([dt, player.x, player.z, player.yaw, sanity, +exhausted,
+        figureOn, figureX, figureZ, eyesState, eyesX, eyesZ, running, runX, runZ, spotX, spotZ, spotYaw, variant] = mind.step([dt, player.x, player.z, player.yaw, sanity, +exhausted,
         world.hunt?.state.danger ?? 0, +!!world.hunt, +(nearby(player).length > 1), +calm()]);
       menace = level;
       still = quiet === 1;
@@ -132,9 +209,17 @@ export function createFear(world, say, { calm }) {
         eyes.scale.y = eyesState === 2 ? 0.05 : 1;
       }
 
+      if (running === 1) {
+        // It runs sideways across the view, leaning into the dash.
+        runner.rotation.set(0, Math.atan2(player.x - runX, player.z - runZ), lastRun < runX ? -0.22 : 0.22);
+        runner.position.set(runX, Math.abs(Math.sin(runX * 3 + runZ * 3)) * 0.08, runZ);
+        if (!runner.visible) footstep(config.surface, 0, 1.4);
+        lastRun = runX;
+      }
+      runner.visible = running === 1;
       if (fade >= 0) duck(fade, fade < 1 ? 0.5 : 0.15);
       tension(unease);
-      peaks[peak]?.(player);
+      peaks[peak]?.(player, { x: spotX, z: spotZ, yaw: spotYaw, variant });
       if (cue === CUE_STEP) footstep(config.surface, cueSide, 0.35);
       if (cue === CUE_CREAK) sfx(world.hunt ? 'wood' : 'creak', behind(player, cueDistance), player, 0.7);
       if (cue === CUE_WHISPER) whisper(cueSide);

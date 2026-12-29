@@ -154,3 +154,52 @@ test "looking straight at the figure makes it vanish" {
     for _ in 0..8 { let _ = f.step(grid, onlooker(false, 0.0), 0.1) }
     assert !f.watcher
 }
+
+test "the flyer strikes a player in the open and loses one among the ferns" {
+    let open_ground = standing(100.0, 100.0)
+    let ferns = Prey { at: open_ground.at, pace: 0.0, crouching: true, hiding: true, torch: false }
+    for hidden in 0..2 {
+        let prey = if hidden == 1 { ferns } else { open_ground }
+        let r = Rng.new(3)
+        let start = Spot { x: 110.0, z: 100.0 }
+        let w = Flyer { at: start, height: SKY, yaw: 0.0, flap: 0.0, round: start, angle: 0.0, mode: SOAR, rest: 0.0, cry: 99.0, sounds: 0 }
+        let struck = false
+        for _ in 0..200 { if w.step(mut r, prey, 0.05, false) { struck = true } }
+        assert struck == (hidden == 0)
+    }
+}
+
+test "a grazer walks away from the player and never through them" {
+    let grid = field()
+    let r = Rng.new(5)
+    let start = Spot { x: 100.0, z: 106.0 }
+    let g = Grazer { at: start, yaw: 0.0, goal: start, way: start, think: 0.0, stride: 0.0, voice: 99.0, sounds: 0 }
+    let player = Spot { x: 100.0, z: 100.0 }
+    for _ in 0..100 {
+        g.step(grid, mut r, player, 0.05, Spot { x: 8.0, z: 8.0 })
+        assert distance(g.at, player) >= 2.39
+    }
+    assert distance(g.at, player) > 8.0
+}
+
+test "each level has its own set of scares" {
+    let seen: Vec<u64> = []
+    for level in 0..5 {
+        let pool = repertoire(level, false)
+        assert pool.len() == 7
+        let mark = pool[4] * 10000 + pool[5] * 100 + pool[6]
+        assert !seen.contains(mark)
+        seen.push(mark)
+    }
+    assert repertoire(9, true).len() == 3
+}
+
+test "new scares are placed where they can be seen" {
+    let grid = field()
+    for x in 1..SIZE - 1 { grid[20 * SIZE + x] = WALL }
+    let found = wall_ahead(grid, Spot { x: 100.0, z: 100.0 }, 0.0, 30.0)
+    let .Some(face) = found else { assert false
+        return }
+    assert face.0.z > 87.9 && face.0.z < 88.3
+    assert face.1 == 0.0
+}

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { relief } from './realism.js';
 
 /** A tube through `rings` of [y, z, halfWidth, halfHeight], shaded dark above and pale below. */
-function loft(rings, sides = 28) {
+export function loft(rings, sides = 28) {
   const smooth = new THREE.CatmullRomCurve3(rings.map((r) => new THREE.Vector3(0, r[0], r[1])), false, 'catmullrom', 0.4);
   const steps = (rings.length - 1) * 6;
   const position = [];
@@ -45,7 +45,7 @@ function loft(rings, sides = 28) {
 }
 
 /** Overlapping scales, dark tiger stripes and old scars. */
-function hide(base, stripe) {
+export function hide(base, stripe) {
   let s = 99;
   const rnd = () => ((s = (s * 48271) % 2147483647) / 2147483647);
   const c = document.createElement('canvas');

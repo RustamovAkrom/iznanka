@@ -90,6 +90,8 @@ pub struct Pack {
     danger: f64
     warned: bool
     animals: [Animal; 6]
+    flyer: Flyer
+    grazers: [Grazer; 2]
 }
 
 /// An open cell far from where the player wakes up.
@@ -170,7 +172,17 @@ pub fn Pack.new(grid: [u8], seed: u64, start: Spot) -> Pack {
         animals[i].yaw = rng.between(0.0, std.f64.TAU)
         animals[i].voice = rng.between(3.0, 15.0)
     }
-    Pack { rng, start, grace: 14.0, health: 100.0, danger: 0.0, warned: false, animals }
+    let away = far_spot(grid, mut rng, start)
+    let flyer = Flyer { at: away, height: SKY, yaw: 0.0, flap: 0.0, round: away, angle: 0.0, mode: SOAR, rest: 25.0, cry: 8.0, sounds: 0 }
+    let calm = Grazer { at: away, yaw: 0.0, goal: away, way: away, think: 0.0, stride: 0.0, voice: 6.0, sounds: 0 }
+    let grazers: [Grazer; 2] = [calm, calm]
+    for i in 0..GRAZERS {
+        grazers[i].at = far_spot(grid, mut rng, start)
+        grazers[i].way = grazers[i].at
+        grazers[i].goal = far_spot(grid, mut rng, start)
+        grazers[i].voice = rng.between(4.0, 20.0)
+    }
+    Pack { rng, start, grace: 14.0, health: 100.0, danger: 0.0, warned: false, animals, flyer, grazers }
 }
 
 fn hunt_one(mut a: Animal, grid: [u8], mut r: Rng, prey: Prey, dt: f64, blind: bool, start: Spot) {
@@ -283,6 +295,19 @@ pub fn Pack.step(mut pack: Pack, grid: [u8], prey: Prey, dt: f64) -> u64 {
         let near = if distance(a.at, prey.at) < 14.0 { 0.25 } else { 0.0 }
         let threat = if a.mode == CHASE { 1.0 } else { a.alert * 0.7 + near }
         pack.danger = std.f64.max(pack.danger, threat)
+    }
+    let w = pack.flyer
+    if w.step(mut pack.rng, prey, dt, pack.grace > 0.0) {
+        // Its claws do little; its cry brings the others.
+        pack.health -= 8.0
+        pack.noise(prey.at, 90.0)
+        events += SWOOPED
+    }
+    pack.flyer = w
+    for i in 0..GRAZERS {
+        let g = pack.grazers[i]
+        g.step(grid, mut pack.rng, prey.at, dt, pack.start)
+        pack.grazers[i] = g
     }
     if pack.health <= 0.0 {
         pack.health = 100.0

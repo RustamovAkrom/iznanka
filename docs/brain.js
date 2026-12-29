@@ -1,8 +1,8 @@
 // The page's side of brain.blood: handles to the minds and the two number buffers.
 import { wasm, gridAt, cells } from './core.js';
 
-const PACK_OUT = 57;
-const FEAR_OUT = 22;
+const PACK_OUT = 73;
+const FEAR_OUT = 29;
 const inAt = wasm.blood_alloc(16 * 8, 16) >>> 0;
 const packAt = wasm.blood_alloc(PACK_OUT * 8, 16) >>> 0;
 const fearAt = wasm.blood_alloc(FEAR_OUT * 8, 16) >>> 0;

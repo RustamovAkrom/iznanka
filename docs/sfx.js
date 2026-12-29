@@ -37,6 +37,8 @@ export function sfx(name, source, player, volume = 1) {
 }
 
 const calls = {
+  screech: (pan, v) => { ping(2300, 0.7, 0.07 * v, pan, 0.55); ping(3100, 0.5, 0.04 * v, pan, 0.6, 0.08); emit('bandpass', 2800, 6, 0.5 * v, 0.7, pan); },
+  moan: (pan, v) => { growl(78, 52, 3.2, 0.34 * v, pan, 9); ping(196, 2.8, 0.05 * v, pan, 0.8, 0.3); },
   roar: (pan, v, p) => { growl(150 * p + 40, 55 * p + 20, 1.9, 0.5 * v, pan, 31); growl(232 * p + 40, 90 * p + 20, 1.5, 0.22 * v, pan, 47); },
   growl: (pan, v, p) => growl(90 * p + 20, 62 * p + 18, 1.2, 0.26 * v, pan, 22),
   chirp: (pan, v) => { [0, 0.14, 0.26].forEach((d, i) => ping(1150 - i * 160, 0.12, 0.05 * v, pan, 0.65, d)); },
