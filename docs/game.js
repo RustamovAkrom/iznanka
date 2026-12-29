@@ -310,7 +310,7 @@ function wild(dt, walking) {
     world.fear.relax();
     $('blood').style.opacity = 1;
     footstep('goo', 0, 3);
-    blink(world.start, 'Тебя разорвали. Ты очнулся у входа. Записки всё ещё при тебе.');
+    blink(world.start, 'Тебя разорвали. Ты очнулся у входа. Сделанное не пропало.');
   }
 }
 
@@ -370,7 +370,7 @@ function goals(dt, walking) {
     exit.lamp.material.color.set(0x7dffb0);
     exit.light.intensity = 14;
     exit.leaf.material = glowing(0xd8fff0);
-    say('Где-то открылась дверь.', 4);
+    say(objective.opened, 7);
   }
   const gap = Math.hypot(player.x - exit.spot.x, player.z - exit.spot.z);
   if (world.config.core) { if (exit.open && gap < 2.2 && !changing) decide(); }
@@ -403,7 +403,7 @@ function survive(dt) {
   const event = survival.update(dt, time, player, { running: player.running, dark: world.config.dark, torchOn: torch.intensity > 0, sick });
   if (event === 'noclip') blink(survival.somewhere(), 'Ты прошёл сквозь стену. Это другое место. Или то же самое.');
   if (event === 'faint') world.fear.relax();
-  if (event === 'faint') blink(world.start, 'Ты очнулся там же, где вошёл. Записки всё ещё при тебе.');
+  if (event === 'faint') blink(world.start, 'Ты очнулся там же, где вошёл. Сделанное не пропало.');
   for (const key of ['sanity', 'stamina', 'battery']) $(key).value = survival.state[key];
   $('batteryRow').hidden = !world.config.dark && torch.intensity === 0;
 }
@@ -417,7 +417,8 @@ function frame(now) {
     if (subtitleTimer <= 0) $('subtitle').classList.remove('shown');
   }
   if (!world) return;
-  world.rings?.spin(time + now / 1000, world.config.core && world.found >= 3 ? 2.5 : 1);
+  // Each brake takes a third of the rings' speed.
+  world.rings?.spin(time + now / 1000, world.config.core ? 1 - (world.found || 0) * 0.33 : 1);
   world.bed?.breathe(now / 1000);
   if (running && world.stalker?.scaring) {
     // Nothing else moves while it has you.

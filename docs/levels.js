@@ -120,7 +120,7 @@ LEVELS[8].mist = true;
 
 // The institute, appended last so that the others keep their places: 22, 23, 24.
 LEVELS.push(
-  { name: 'Институт «Порог»', intro: 'Свет горит. Кофе на столе ещё не высох. Людей нет одиннадцатый день.', lab: true, layout: 4,
+  { name: 'Институт «Порог»', intro: 'Света нет. Кофе на столе ещё не высох. Людей нет одиннадцатый день.', lab: true, layout: 4,
     height: 3.4, wall: 'concrete', floor: 'terrazzo', ceiling: 'tiles', pillar: 'concrete',
     fog: [0x1c2428, 0.03], sky: [0xdfeeff, 0x28323a, 1.1], lamp: [0xe8f4ff, 13, 3, 'panel'], exposure: 1.2,
     reverb: 1.8, hum: 100, surface: 'tile', prop: 'desk' },
