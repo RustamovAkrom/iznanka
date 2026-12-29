@@ -1,0 +1,31 @@
+namespace liminal
+
+test "every level is solvable for many seeds" {
+    let cells = SIZE * SIZE
+    for level in 0..LEVELS {
+        for seed in 0..30 {
+            let out: Vec<u8> = Vec.filled(cells + 10, 0)
+            build(level, seed, mut out)
+            let grid = out[0..cells]
+            let dist = distances(grid, SIZE + 1)
+            for k in 0..5 {
+                let at = out[cells + k * 2 + 1].to_u64() * SIZE + out[cells + k * 2].to_u64()
+                assert open(grid[at])
+                assert dist[at] != std.u64.MAX
+            }
+            let exit = out[cells + 3].to_u64() * SIZE + out[cells + 2].to_u64()
+            assert dist[exit] >= 20
+            for i in 0..SIZE {
+                assert grid[i] == WALL && grid[cells - 1 - i] == WALL && grid[i * SIZE] == WALL && grid[i * SIZE + SIZE - 1] == WALL
+            }
+        }
+    }
+}
+
+test "walls stop a walker at its radius" {
+    let grid: Vec<u8> = Vec.filled(SIZE * SIZE, FLOOR)
+    grid[5 * SIZE + 6] = WALL
+    let p: [f64; 2] = [5.9, 5.5]
+    resolve(mut p, grid, 0.2)
+    assert p[0] > 5.799 && p[0] < 5.801 && p[1] == 5.5
+}

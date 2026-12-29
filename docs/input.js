@@ -1,0 +1,67 @@
+// Keyboard, mouse and touch. `code` names physical keys, so any layout works.
+export const input = { keys: new Set(), stickX: 0, stickY: 0, lookX: 0, lookY: 0, jump: false, torch: false };
+
+const canvas = document.getElementById('view');
+const touch = matchMedia('(pointer: coarse)').matches;
+export const isTouch = touch;
+
+export function lock() {
+  if (!touch) canvas.requestPointerLock()?.catch?.(() => {});
+}
+
+addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'Space' || e.code.startsWith('Arrow')) {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement) return;
+    e.preventDefault();
+  }
+  if (e.code === 'Space' && !e.repeat) input.jump = true;
+  if (e.code === 'KeyF' && !e.repeat) input.torch = true;
+  input.keys.add(e.code);
+});
+addEventListener('keyup', (e) => input.keys.delete(e.code));
+addEventListener('blur', () => input.keys.clear());
+
+// Mouse look: captured pointer, or plain dragging if the browser refuses the capture.
+let dragging = false;
+canvas.addEventListener('mousedown', () => { dragging = true; lock(); });
+addEventListener('mouseup', () => { dragging = false; });
+addEventListener('mousemove', (e) => {
+  if (document.pointerLockElement !== canvas && !dragging) return;
+  input.lookX += e.movementX;
+  input.lookY += e.movementY;
+});
+
+const stick = document.getElementById('stick');
+const knob = document.getElementById('knob');
+function steer(e) {
+  const box = stick.getBoundingClientRect();
+  let x = (e.clientX - box.left - 60) / 45;
+  let y = (e.clientY - box.top - 60) / 45;
+  const length = Math.max(1, Math.hypot(x, y));
+  input.stickX = x / length;
+  input.stickY = y / length;
+  knob.style.translate = `${input.stickX * 40}px ${input.stickY * 40}px`;
+}
+function release() {
+  input.stickX = input.stickY = 0;
+  knob.style.translate = '0 0';
+}
+stick.addEventListener('pointerdown', (e) => { stick.setPointerCapture(e.pointerId); steer(e); });
+stick.addEventListener('pointermove', (e) => { if (stick.hasPointerCapture(e.pointerId)) steer(e); });
+stick.addEventListener('pointerup', release);
+stick.addEventListener('pointercancel', release);
+
+const looking = new Map();
+canvas.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') looking.set(e.pointerId, [e.clientX, e.clientY]); });
+canvas.addEventListener('pointermove', (e) => {
+  const last = looking.get(e.pointerId);
+  if (!last) return;
+  input.lookX += (e.clientX - last[0]) * 2.2;
+  input.lookY += (e.clientY - last[1]) * 2.2;
+  looking.set(e.pointerId, [e.clientX, e.clientY]);
+});
+for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, (e) => looking.delete(e.pointerId));
+
+document.getElementById('jump').addEventListener('pointerdown', () => { input.jump = true; });
+document.getElementById('torch').addEventListener('pointerdown', () => { input.torch = true; });

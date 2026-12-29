@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Атмосферная игра о лиминальных пространствах: десять уровней, ни одного монстра и чувство, что за тобой следят.">
+<title>ИЗНАНКА — десять пустых мест</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }</script>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="Игровой мир"></canvas>
+<div id="hud" hidden>
+  <div id="place"></div>
+  <div id="notes"></div>
+  <div id="compass" aria-label="Направление к цели"><span id="needle">▲</span><span id="range"></span></div>
+  <div id="cross" aria-hidden="true"></div>
+  <button type="button" id="menuButton">Меню</button>
+</div>
+<div id="subtitle" role="status" aria-live="polite"></div>
+<div id="fade" aria-hidden="true"></div>
+<div id="touch" hidden>
+  <div id="stick"><div id="knob"></div></div>
+  <div class="keys">
+    <button type="button" id="jump">Прыжок</button>
+    <button type="button" id="torch">Фонарь</button>
+  </div>
+</div>
+<section id="menu" class="screen">
+  <h1>ИЗНАНКА</h1>
+  <p class="lead">Десять пустых мест. Ни одного монстра. Но ты здесь не один.</p>
+  <button type="button" id="play">Войти</button>
+  <div id="levels" aria-label="Открытые уровни"></div>
+  <div class="settings">
+    <label>Громкость <input type="range" id="volume" min="0" max="1" step="0.05" value="0.7"></label>
+    <label>Чувствительность <input type="range" id="sense" min="0.3" max="2" step="0.1" value="1"></label>
+    <label><input type="checkbox" id="calm"> Без качания камеры и мерцания</label>
+  </div>
+  <p class="help">WASD или стрелки — идти · мышь — смотреть · Shift — бежать · пробел — прыжок · F — фонарь · Esc — меню.<br>
+    Найди три записки, потом дверь со светом. Лучше в наушниках.</p>
+</section>
+<script type="module" src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,326 @@
+// Game flow: levels, walking and jumping, notes, the exit, balls, progress.
+import * as THREE from 'three';
+import { LEVELS, NOTES } from './levels.js';
+import { buildScene, relight, disposeScene, CELL, SIZE } from './scene.js';
+import { generate, collide } from './core.js';
+import { createPresence } from './presence.js';
+import { startAudio, setVolume, pauseAudio, playLevel, updateAudio, footstep, chime, thud } from './audio.js';
+import { camera, torch, mount, draw } from './render.js';
+import { input, isTouch, lock } from './input.js';
+
+const $ = (id) => document.getElementById(id);
+const STORE = 'iznanka';
+const save = Object.assign({ unlocked: 0, run: 1, volume: 0.7, sense: 1, calm: matchMedia('(prefers-reduced-motion: reduce)').matches },
+  JSON.parse(localStorage.getItem(STORE) || '{}'));
+const persist = () => localStorage.setItem(STORE, JSON.stringify(save));
+
+const player = { x: 0, z: 0, y: 0, vy: 0, vx: 0, vz: 0, yaw: 0, pitch: 0 };
+let world = null;
+let running = false;
+let changing = false;
+let time = 0;
+let stride = 0;
+let subtitleTimer = 0;
+let lightTimer = 0;
+let last = performance.now();
+
+function say(text, seconds = 5) {
+  $('subtitle').textContent = text;
+  $('subtitle').classList.add('shown');
+  subtitleTimer = seconds;
+}
+
+function glowing(color, opacity = 1) {
+  return new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, side: THREE.DoubleSide, toneMapped: false });
+}
+
+function addNotes(scene, spots) {
+  return spots.map((spot, i) => {
+    const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.44), glowing(0xfff4c8));
+    paper.position.set(spot.x, 1.15, spot.z);
+    const halo = new THREE.PointLight(0xffdc80, 2.5, 7, 1.5);
+    paper.add(halo);
+    scene.add(paper);
+    return { mesh: paper, spot, index: i, taken: false };
+  });
+}
+
+function addExit(scene, spot, config) {
+  const group = new THREE.Group();
+  const frame = new THREE.MeshStandardMaterial({ color: 0x1a140c, roughness: 0.6 });
+  for (const [w, h, x, y] of [[0.14, 2.5, -0.68, 1.25], [0.14, 2.5, 0.68, 1.25], [1.5, 0.14, 0, 2.52]]) {
+    const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.18), frame);
+    part.position.set(x, y, 0);
+    group.add(part);
+  }
+  const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.4, 0.08), new THREE.MeshStandardMaterial({ color: 0x3a2414, roughness: 0.7 }));
+  leaf.position.y = 1.2;
+  const light = new THREE.PointLight(0x7dffb0, 1.2, 10, 1.4);
+  light.position.y = 2.8;
+  const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.12, 0.12), glowing(0x803020));
+  lamp.position.y = 2.75;
+  group.add(leaf, light, lamp);
+  group.position.set(spot.x, 0, spot.z);
+  group.scale.y = Math.min(1, (config.height - 0.1) / 2.85);
+  scene.add(group);
+  return { group, leaf, lamp, light, spot, open: false };
+}
+
+function addBalls(scene, grid, count) {
+  const colors = [0xd8405a, 0xe8b23c, 0x3f9d78, 0x4c74c8];
+  const balls = [];
+  while (balls.length < count) {
+    const x = 1 + Math.floor(Math.random() * (SIZE - 2));
+    const z = 1 + Math.floor(Math.random() * (SIZE - 2));
+    if (grid[z * SIZE + x] !== 0) continue;
+    const near = balls.length < count / 2;
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.22, 18, 14), new THREE.MeshStandardMaterial({ color: colors[balls.length % 4], roughness: 0.3 }));
+    mesh.castShadow = true;
+    scene.add(mesh);
+    balls.push({ mesh, x: near ? 4 + Math.random() * 8 : (x + Math.random()) * CELL, z: near ? 4 + Math.random() * 8 : (z + Math.random()) * CELL,
+      y: 0.22 + Math.random(), vx: 0, vy: 0, vz: 0 });
+  }
+  return balls;
+}
+
+function moveBalls(dt) {
+  for (const b of world.balls) {
+    const dx = b.x - player.x;
+    const dz = b.z - player.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.6 && player.y < 0.5 && d > 0.001) {
+      const push = 2 + Math.hypot(player.vx, player.vz);
+      b.vx = (dx / d) * push;
+      b.vz = (dz / d) * push;
+      b.vy = 1.5;
+    }
+    b.vy -= 9.8 * dt;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    b.z += b.vz * dt;
+    if (b.y < 0.22) { b.y = 0.22; b.vy = Math.abs(b.vy) > 1 ? -b.vy * 0.62 : 0; b.vx *= 0.985; b.vz *= 0.985; }
+    const before = { x: b.x, z: b.z };
+    collide(b, 0.22);
+    // A wall pushed it back: mirror the velocity along that axis.
+    if (Math.abs(b.x - before.x) > 0.0001) b.vx *= -0.7;
+    if (Math.abs(b.z - before.z) > 0.0001) b.vz *= -0.7;
+    b.mesh.position.set(b.x, b.y, b.z);
+    b.mesh.rotation.x += (b.vz * dt) / 0.22;
+    b.mesh.rotation.z -= (b.vx * dt) / 0.22;
+  }
+}
+
+function load(index) {
+  if (world) disposeScene(world.scene);
+  const config = LEVELS[index];
+  const layout = generate(index, save.run * 97 + index);
+  const built = buildScene(config, layout.grid);
+  world = { ...built, index, config, grid: layout.grid, found: 0 };
+  world.notes = addNotes(built.scene, layout.notes);
+  world.exit = addExit(built.scene, layout.exit, config);
+  world.balls = config.balls ? addBalls(built.scene, layout.grid, config.balls) : [];
+  world.presence = createPresence(world, config, say);
+  Object.assign(player, { x: layout.start.x, z: layout.start.z, y: 0, vx: 0, vy: 0, vz: 0, pitch: 0 });
+  // Face whichever way has more room.
+  player.yaw = layout.grid[1 * SIZE + 3] === 1 ? Math.PI : -Math.PI / 2;
+  torch.intensity = config.dark ? 40 : 0;
+  lightTimer = 0;
+  mount(built.scene, config);
+  playLevel(config);
+  $('place').textContent = `Уровень ${index + 1} из ${LEVELS.length}. ${config.name}`;
+  report();
+  say(config.intro, 8);
+}
+
+function report() {
+  $('notes').textContent = world.found < 3 ? `Записки: ${world.found} из 3` : 'Дверь открыта';
+}
+
+function move(dt) {
+  const { keys } = input;
+  const axis = (a, b, c, d) => (keys.has(a) || keys.has(b) ? 1 : 0) - (keys.has(c) || keys.has(d) ? 1 : 0);
+  player.yaw -= input.lookX * 0.0022 * save.sense;
+  player.pitch = THREE.MathUtils.clamp(player.pitch - input.lookY * 0.0022 * save.sense, -1.45, 1.45);
+  input.lookX = input.lookY = 0;
+  let forward = axis('KeyW', 'ArrowUp', 'KeyS', 'ArrowDown') - input.stickY;
+  let side = axis('KeyD', 'ArrowRight', 'KeyA', 'ArrowLeft') + input.stickX;
+  const length = Math.max(1, Math.hypot(forward, side));
+  forward /= length;
+  side /= length;
+  const wading = world.grid[Math.floor(player.z / CELL) * SIZE + Math.floor(player.x / CELL)] === 3 && player.y < 0.3;
+  const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(input.stickX, input.stickY) > 0.95 ? 5.4 : 3.1) * (wading ? 0.6 : 1);
+  const sin = Math.sin(player.yaw);
+  const cos = Math.cos(player.yaw);
+  const ease = 1 - Math.exp(-(player.y > 0.01 ? 2 : 11) * dt);
+  player.vx += ((-sin * forward + cos * side) * speed - player.vx) * ease;
+  player.vz += ((-cos * forward - sin * side) * speed - player.vz) * ease;
+  for (let i = 0; i < 4; i += 1) {
+    player.x += (player.vx * dt) / 4;
+    player.z += (player.vz * dt) / 4;
+    collide(player, 0.34);
+    for (const item of world.furniture) {
+      const dx = player.x - item.position.x;
+      const dz = player.z - item.position.z;
+      const d = Math.hypot(dx, dz);
+      // Loose furniture is solid too; the pieces on prop cells are handled by the grid.
+      if (item.userData.loose && d < 0.7 && d > 0.001) { player.x += (dx / d) * (0.7 - d); player.z += (dz / d) * (0.7 - d); }
+    }
+  }
+  if (input.jump && player.y <= 0) player.vy = 3.6;
+  input.jump = false;
+  player.vy -= 10 * dt;
+  const falling = player.vy;
+  player.y = Math.max(0, player.y + player.vy * dt);
+  if (player.y === 0) {
+    if (falling < -2) footstep(wading ? 'water' : world.config.surface, 0, 1.6);
+    player.vy = 0;
+  }
+  if (input.torch) torch.intensity = torch.intensity ? 0 : 40;
+  input.torch = false;
+
+  const walked = Math.hypot(player.vx, player.vz);
+  const walking = walked > 0.6 && player.y === 0;
+  if (walking) {
+    const before = Math.floor(stride / Math.PI);
+    stride += walked * dt * 2.1;
+    if (Math.floor(stride / Math.PI) !== before) footstep(wading ? 'water' : world.config.surface);
+  }
+  const bob = save.calm || !walking ? 0 : Math.sin(stride * 2) * 0.035;
+  camera.position.set(player.x, 1.6 + player.y + bob, player.z);
+  camera.rotation.set(player.pitch, player.yaw, 0);
+  return walking;
+}
+
+async function advance() {
+  changing = true;
+  chime(true);
+  thud(0);
+  $('fade').classList.add('dark');
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  const next = world.index + 1;
+  if (next >= LEVELS.length) {
+    save.run += 1;
+    persist();
+    load(0);
+    openMenu();
+    document.querySelector('.lead').textContent = 'Ты вышел из изнанки. Или она сделала вид, что отпустила. Следующий обход будет другим.';
+  } else {
+    save.unlocked = Math.max(save.unlocked, next);
+    persist();
+    load(next);
+  }
+  $('fade').classList.remove('dark');
+  changing = false;
+}
+
+function goals(dt) {
+  for (const note of world.notes) {
+    if (note.taken) continue;
+    note.mesh.rotation.y += dt * 1.2;
+    note.mesh.position.y = 1.15 + Math.sin(time * 1.6 + note.index * 2) * 0.08;
+    if (Math.hypot(player.x - note.spot.x, player.z - note.spot.z) < 1.1) {
+      note.taken = true;
+      world.scene.remove(note.mesh);
+      say(`Записка: «${NOTES[world.index][world.found]}»`, 7);
+      world.found += 1;
+      chime(false);
+      report();
+    }
+  }
+  const { exit } = world;
+  if (!exit.open && world.found === 3) {
+    exit.open = true;
+    exit.lamp.material.color.set(0x7dffb0);
+    exit.light.intensity = 14;
+    exit.leaf.material = glowing(0xd8fff0);
+    say('Где-то открылась дверь.', 4);
+  }
+  const gap = Math.hypot(player.x - exit.spot.x, player.z - exit.spot.z);
+  if (exit.open && gap < 1 && !changing) advance();
+
+  // The needle points at the closest thing still missing.
+  const targets = world.found < 3 ? world.notes.filter((n) => !n.taken).map((n) => n.spot) : [exit.spot];
+  const distance = (t) => Math.hypot(t.x - player.x, t.z - player.z);
+  const target = targets.reduce((a, b) => (distance(a) < distance(b) ? a : b));
+  const angle = Math.atan2(-(target.x - player.x), -(target.z - player.z)) - player.yaw;
+  $('needle').style.rotate = `${-angle}rad`;
+  $('range').textContent = `${Math.round(distance(target))} м`;
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (subtitleTimer > 0) {
+    subtitleTimer -= dt;
+    if (subtitleTimer <= 0) $('subtitle').classList.remove('shown');
+  }
+  if (!world) return;
+  if (running) {
+    time += dt;
+    const walking = changing ? false : move(dt);
+    if (!changing) goals(dt);
+    moveBalls(dt);
+    world.presence.update(dt, player, walking, world.found);
+    updateAudio(dt, world.presence.level);
+  } else {
+    // Behind the menu the camera slowly looks around.
+    player.yaw += dt * 0.05;
+    camera.position.set(player.x, 1.6, player.z);
+    camera.rotation.set(0, player.yaw, 0);
+  }
+  if (world.waterTime) world.waterTime.value = time;
+  lightTimer -= dt;
+  if (lightTimer <= 0) { lightTimer = 0.1; relight(world.lamps, player, save.calm ? 0 : time); }
+  draw(dt, time, running ? world.presence.level : 0.2, save.calm);
+}
+
+function openMenu() {
+  running = false;
+  document.exitPointerLock?.();
+  pauseAudio(true);
+  $('menu').hidden = false;
+  $('subtitle').classList.remove('shown');
+  $('hud').hidden = true;
+  $('touch').hidden = true;
+  $('play').textContent = world && world.index === save.unlocked ? 'Продолжить' : 'Войти';
+  $('levels').replaceChildren(...LEVELS.map((level, i) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = i + 1;
+    button.title = level.name;
+    button.setAttribute('aria-label', `Уровень ${i + 1}: ${level.name}`);
+    button.disabled = i > save.unlocked;
+    button.addEventListener('click', () => enter(i));
+    return button;
+  }));
+}
+
+function enter(index) {
+  startAudio(save.volume);
+  pauseAudio(false);
+  if (!world || world.index !== index) load(index); else playLevel(world.config);
+  $('menu').hidden = true;
+  $('hud').hidden = false;
+  $('touch').hidden = !isTouch;
+  input.keys.clear();
+  document.activeElement?.blur();
+  running = true;
+  lock();
+}
+
+for (const id of ['volume', 'sense']) {
+  $(id).value = save[id];
+  $(id).addEventListener('input', () => { save[id] = Number($(id).value); setVolume(save.volume); persist(); });
+}
+$('calm').checked = save.calm;
+$('calm').addEventListener('change', () => { save.calm = $('calm').checked; persist(); });
+$('play').addEventListener('click', () => enter(world ? world.index : save.unlocked));
+$('menuButton').addEventListener('click', openMenu);
+addEventListener('keydown', (e) => { if (e.code === 'Escape' && running) openMenu(); });
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && running && !isTouch) openMenu(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && running) openMenu(); });
+
+openMenu();
+load(Math.min(save.unlocked, LEVELS.length - 1));
+requestAnimationFrame(frame);
