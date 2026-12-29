@@ -339,3 +339,18 @@ export function breath(pan, strength) { play('breath', { gain: Math.min(1, stren
 export function sting(strength) {
   play('blow', { gain: Math.min(1, 0.35 + strength * 0.65), rate: 0.9 + Math.random() * 0.2 });
 }
+
+/** A bare room for hearing single sounds: no drone, no tune, a long tail. */
+export function stage() {
+  if (!ctx) return;
+  if (bus) bus.disconnect();
+  bus = ctx.createGain();
+  bus.connect(master);
+  wet = ctx.createConvolver();
+  wet.buffer = impulse(2.6);
+  wet.connect(bus);
+  bed = bus;
+  dread = null;
+  frantic = null;
+  score = null;
+}

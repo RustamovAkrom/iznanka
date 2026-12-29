@@ -263,3 +263,95 @@ export const RECIPES = {
   blow: (r) => [blow(r, 79)],
   drone: (r) => [drone(r, 201, 36.7), drone(r, 203, 46.25), drone(r, 207, 55)],
 };
+
+// Each monster has two voices of its own: `m_` while it watches, `s_` when it comes at you.
+
+/** Layers several sounds, each starting at its own second. */
+function mix(rate, parts) {
+  const length = Math.max(...parts.map(([b, at = 0]) => b.length + Math.floor(at * rate)));
+  const sum = new Float32Array(length);
+  for (const [b, at = 0, gain = 1] of parts) {
+    const from = Math.floor(at * rate);
+    for (let i = 0; i < b.length; i += 1) sum[from + i] += b[i] * gain;
+  }
+  return take(rate, length / rate, (t, i) => Math.tanh(sum[i] * 1.2), 0.95);
+}
+
+/** Wet clicks in the throat, unevenly spaced. */
+function clicks(rate, seed, { seconds, per, freq, width = 180 }) {
+  const rand = seeded(seed);
+  const a = resonator(rate);
+  const b = resonator(rate);
+  let next = 0;
+  let kick = 0;
+  return take(rate, seconds, (t, i) => {
+    kick *= 0.82;
+    if (i >= next) { kick = 1; next = i + (rate / per) * (0.2 + rand() ** 2 * 2.2); }
+    const x = kick * (rand() * 2 - 1);
+    return (a(x, freq, width) + b(x, freq * 2.37, width * 2)) * fade(t, seconds, 0.05, 0.2);
+  }, 0.85);
+}
+
+/** Bubbles: short rising notes through mud. */
+function gurgle(rate, seed, seconds, per) {
+  const rand = seeded(seed);
+  const bubbles = Array.from({ length: Math.floor(seconds * per) }, () => ({ at: rand() * seconds, f: 110 + rand() * 420, long: 0.03 + rand() * 0.09 }));
+  return take(rate, seconds, (t) => {
+    let sum = 0;
+    for (const b of bubbles) {
+      const u = (t - b.at) / b.long;
+      if (u > 0 && u < 1) sum += Math.sin(TAU * b.f * (1 + u * 1.3) * (t - b.at)) * Math.sin(Math.PI * u);
+    }
+    return Math.tanh(sum) * fade(t, seconds, 0.1, 0.3);
+  }, 0.8);
+}
+
+const throat = (r, seed, seconds, pitch, formants, more = {}) => voice(r, seed, { seconds, pitch, formants: formants.map((f) => [f, f * 1.12, f * 0.82]), ...more });
+
+const MONSTERS = {
+  whisperer: [
+    (r) => mix(r, [[murmur(r, 401, 14)], [murmur(r, 409, 11), 0.35, 0.8], [throat(r, 403, 3, [190, 150, 210], [400, 850, 2500], { breath: 0.7, attack: 1 }), 0, 0.2]]),
+    (r) => mix(r, [[throat(r, 405, 2, [700, 1500, 1300, 500], [900, 1900, 3300], { breath: 1.1, jitter: 0.08, drive: 3 })], [murmur(r, 407, 16), 0, 1.4]]),
+  ],
+  peeper: [
+    (r) => mix(r, [[clicks(r, 411, { seconds: 1.8, per: 11, freq: 900 })], [throat(r, 413, 0.5, [600, 820], [700, 1700, 2900], { drive: 1 }), 1.9, 0.35]]),
+    (r) => mix(r, [[throat(r, 415, 1.8, [300, 1700, 1650, 2100], [1100, 2300, 3600], { jitter: 0.02, rough: 23, drive: 4, attack: 0.01 })], [clicks(r, 417, { seconds: 1.5, per: 40, freq: 1500 }), 0, 0.7]]),
+  ],
+  crawler: [
+    (r) => mix(r, [[clicks(r, 421, { seconds: 2, per: 26, freq: 2100, width: 400 })], [scrape(r, 423, { seconds: 2, modes: [320, 760], grip: [14, 40, 9] }), 0, 0.5]]),
+    (r) => mix(r, [[throat(r, 425, 1.5, [520, 260, 900, 210], [650, 1250, 2700], { rough: 47, jitter: 0.16, drive: 5, breath: 0.6 })], [clicks(r, 427, { seconds: 1.5, per: 55, freq: 2600 }), 0, 0.8], [throat(r, 429, 0.9, [950, 700], [900, 2100, 3400], { rough: 70 }), 0.4, 0.7]]),
+  ],
+  hanger: [
+    (r) => mix(r, [[scrape(r, 431, { seconds: 3, modes: [150, 410, 690], grip: [5, 16, 8], width: 12 })], [throat(r, 433, 2.6, [96, 118, 82], [330, 650, 2300], { rough: 4, breath: 0.5, attack: 0.8 }), 0.4, 0.6]]),
+    (r) => mix(r, [[throat(r, 435, 2.3, [450, 980, 1010, 990, 300], [850, 1500, 3000], { jitter: 0.012, rough: 9, drive: 3.5 })], [throat(r, 437, 2.3, [468, 1040, 1055, 1020, 290], [700, 1800, 2600], { jitter: 0.012, drive: 3 }), 0.02, 0.8]]),
+  ],
+  smooth: [
+    (r) => mix(r, [[gurgle(r, 441, 1.6, 14), 0, 0.5], [throat(r, 443, 2.2, [240, 236, 255], [300, 2200, 3000], { jitter: 0.004, breath: 0.02, drive: 0.8, attack: 0.5 }), 0, 0.6]]),
+    (r) => mix(r, [[impact(r, 445, { seconds: 0.5, modes: [210, 530], decay: 0.04, noise: 2, thump: 0.6 })], [throat(r, 447, 1.9, [1250, 380, 1500, 240], [500, 2400, 3900], { rough: 38, jitter: 0.1, drive: 5, breath: 0.5 }), 0.08], [gurgle(r, 449, 1.6, 40), 0.1, 0.7]]),
+  ],
+  joined: [
+    (r) => mix(r, [[throat(r, 451, 2.8, [105, 92, 130, 80], [420, 900, 2400], { rough: 7, breath: 0.4, attack: 0.5 })], [throat(r, 453, 2.4, [330, 410, 290, 350], [750, 1700, 2900], { jitter: 0.09, breath: 0.3 }), 0.5, 0.6]]),
+    (r) => mix(r, [[throat(r, 455, 2.1, [130, 340, 90], [500, 950, 2100], { rough: 29, drive: 5, breath: 0.6 })], [throat(r, 457, 1.7, [760, 1180, 520], [950, 2000, 3200], { jitter: 0.11, drive: 4 }), 0.15, 0.85]]),
+  ],
+  grinner: [
+    (r) => mix(r, Array.from({ length: 9 }, (_, i) => [throat(r, 461 + i, 0.14, [150 - i * 7, 105 - i * 5], [480, 1000, 2300], { rough: 33, drive: 2.5, attack: 0.01, release: 0.07 }), i * 0.19 + (i % 3) * 0.035, 1 - i * 0.07])),
+    (r) => mix(r, [[scrape(r, 471, { seconds: 1.6, modes: [1100, 2450, 4100], grip: [700, 950], attack: 0.01 })], ...Array.from({ length: 11 }, (_, i) => [throat(r, 473 + i, 0.12, [260 + i * 55, 190 + i * 40], [700, 1500, 2800], { drive: 4, attack: 0.008, release: 0.03 }), i * 0.11])]),
+  ],
+  drowned: [
+    (r) => mix(r, [[gurgle(r, 481, 2.6, 22)], [throat(r, 483, 2.4, [110, 90, 100], [280, 600, 2000], { breath: 0.3, attack: 0.6, drive: 1.2 }), 0, 0.5]]),
+    (r) => mix(r, [[gurgle(r, 485, 2, 75), 0, 1.3], [throat(r, 487, 2, [180, 420, 390, 120], [350, 800, 2100], { rough: 16, jitter: 0.1, drive: 4, breath: 0.7 })]]),
+  ],
+  manyarms: [
+    (r) => mix(r, [[clicks(r, 491, { seconds: 2.2, per: 19, freq: 480, width: 90 })], [clicks(r, 493, { seconds: 2.2, per: 13, freq: 1350 }), 0.15, 0.7]]),
+    (r) => mix(r, [[throat(r, 495, 1.6, [1600, 2400, 1900], [1800, 3200, 4500], { rough: 58, jitter: 0.05, drive: 3.5 })], [clicks(r, 497, { seconds: 1.6, per: 70, freq: 700 })], [impact(r, 499, { seconds: 1, modes: [95, 180, 340], decay: 0.15, noise: 1.5, thump: 1 })]]),
+  ],
+  hollow: [
+    (r) => mix(r, [[throat(r, 501, 3.4, [62, 70, 55], [200, 500, 1700], { rough: 13, breath: 0.9, attack: 1.3, release: 1.3 })], [murmur(r, 503, 8), 0.8, 0.3]]),
+    (r) => mix(r, [[throat(r, 505, 2.5, [85, 210, 190, 45], [300, 700, 1900], { rough: 24, jitter: 0.12, drive: 6, breath: 0.8, attack: 0.02 })], [throat(r, 507, 2, [640, 870, 300], [800, 1600, 3000], { breath: 1, drive: 3 }), 0.3, 0.6], [impact(r, 509, { seconds: 0.8, modes: [58, 91], decay: 0.2, noise: 1, thump: 1 })]]),
+  ],
+};
+
+for (const [key, [idle, scream]] of Object.entries(MONSTERS)) {
+  RECIPES[`m_${key}`] = (r) => [idle(r)];
+  RECIPES[`s_${key}`] = (r) => [scream(r)];
+}
