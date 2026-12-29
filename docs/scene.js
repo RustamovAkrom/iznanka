@@ -2,10 +2,11 @@
 import * as THREE from 'three';
 import { texture, shadowTexture } from './textures.js';
 
-export const CELL = 3;
-export const SIZE = 41;
+export const CELL = 4.2;
+export const SIZE = 57;
 const SPAN = CELL * SIZE;
 const dummy = new THREE.Object3D();
+const black = new THREE.Color(0x0a0a0a);
 const at = (i) => [((i % SIZE) + 0.5) * CELL, (Math.floor(i / SIZE) + 0.5) * CELL];
 export const center = (x, y) => new THREE.Vector3((x + 0.5) * CELL, 0, (y + 0.5) * CELL);
 
@@ -63,19 +64,21 @@ export function buildScene(config, grid) {
   const scene = new THREE.Scene();
   const H = config.height;
   const [fogColor, fogDensity] = config.fog;
-  scene.fog = new THREE.FogExp2(fogColor, fogDensity);
-  scene.background = new THREE.Color(fogColor);
+  const gloom = config.grass ? 0.62 : 0.5;
+  const haze = new THREE.Color(fogColor).multiplyScalar(gloom + 0.1);
+  scene.fog = new THREE.FogExp2(haze, fogDensity * 0.9);
+  scene.background = haze;
   const [skyColor, groundColor, skyPower] = config.sky;
-  scene.add(new THREE.HemisphereLight(skyColor, groundColor, skyPower));
+  scene.add(new THREE.HemisphereLight(skyColor, groundColor, skyPower * gloom));
 
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(SPAN, SPAN), surface(config.floor, SIZE, SIZE,
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(SPAN, SPAN), surface(config.floor, SPAN / 3, SPAN / 3,
     { roughness: config.floor === 'pooltile' ? 0.15 : 0.92 }));
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(SPAN / 2, 0, SPAN / 2);
   floor.receiveShadow = true;
   scene.add(floor);
   if (config.ceiling) {
-    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(SPAN, SPAN), surface(config.ceiling, SIZE, SIZE));
+    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(SPAN, SPAN), surface(config.ceiling, SPAN / 3, SPAN / 3));
     ceiling.rotation.x = Math.PI / 2;
     ceiling.position.set(SPAN / 2, H, SPAN / 2);
     scene.add(ceiling);
@@ -107,7 +110,7 @@ export function buildScene(config, grid) {
   }
   const tall = Math.max(1, H / 3);
   const wallExtra = config.wall === 'house' ? { emissiveMap: texture('houseGlow', 1, 1), emissive: 0xffffff, emissiveIntensity: 1.3 } : {};
-  scene.add(instances(new THREE.BoxGeometry(CELL, H, CELL), surface(config.wall, 1, config.wall === 'house' ? 1 : tall, wallExtra), walls));
+  scene.add(instances(new THREE.BoxGeometry(CELL, H, CELL), surface(config.wall, config.wall === 'house' ? 1 : CELL / 3, config.wall === 'house' ? 1 : tall, wallExtra), walls));
   scene.add(instances(new THREE.BoxGeometry(0.96, H, 0.96), surface(config.pillar, 0.5, tall), pillars));
   scene.add(instances(new THREE.PlaneGeometry(CELL, 0.6), new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false }), shadows, false));
 
@@ -138,7 +141,7 @@ export function buildScene(config, grid) {
     const blade = new THREE.ConeGeometry(0.03, 0.34, 3);
     blade.translate(0, 0.17, 0);
     const blades = [];
-    for (let i = 0; i < 26000; i += 1) {
+    for (let i = 0; i < 46000; i += 1) {
       const x = 3 + Math.random() * (SPAN - 6);
       const z = 3 + Math.random() * (SPAN - 6);
       if (grid[Math.floor(z / CELL) * SIZE + Math.floor(x / CELL)] === 0) blades.push([x, 0, z, (Math.random() - 0.5) * 0.5, Math.random() * 6]);
@@ -167,7 +170,8 @@ export function buildScene(config, grid) {
   if (config.doors) addDoors(scene, grid);
   if (config.pipes) addPipes(scene, grid, H);
   const lamps = addLamps(scene, config, grid);
-  return { scene, furniture, lamps, waterTime };
+  const { goo, drops } = addGoo(scene, grid, config.ceiling ? H : 0);
+  return { scene, furniture, lamps, waterTime, goo, drops };
 }
 
 function sky(config) {
@@ -219,7 +223,7 @@ function addPipes(scene, grid, H) {
     if (grid[i] !== 0) continue;
     const [px, pz] = at(i);
     const horizontal = grid[i - 1] === 0 || grid[i + 1] === 0;
-    for (const off of [-0.9, 0.95]) {
+    for (const off of [-1.5, 1.55]) {
       along.push(horizontal ? [px, H - 0.25, pz + off, 0, Math.PI / 2] : [px + off, H - 0.25, pz, 0, 0]);
     }
   }
@@ -260,12 +264,28 @@ function addLamps(scene, config, grid) {
     scene.add(light);
     return light;
   });
-  return { spots, fixtures, pool, tint, power, off: new Set() };
+  const lamps = { spots, fixtures, pool, tint, power: power * 1.15, off: new Set(), flicker: new Map(), next: 2 };
+  // Some fixtures have been dead for a long time.
+  spots.forEach((_, i) => { if (i % 6 === 3) switchLamp(lamps, i, false); });
+  return lamps;
 }
 
 export function relight(lamps, position, time) {
   if (!lamps) return;
   const near = lamps.spots.map((p, i) => [(p.x - position.x) ** 2 + (p.z - position.z) ** 2, i]).sort((a, b) => a[0] - b[0]);
+  // Now and then a nearby tube stutters. Never more than three dips a second.
+  if (time > 0 && time > lamps.next) {
+    const pickable = near.slice(0, 6).filter(([, i]) => !lamps.off.has(i));
+    if (pickable.length) lamps.flicker.set(pickable[Math.floor(Math.random() * pickable.length)][1], time);
+    lamps.next = time + 1.5 + Math.random() * 4.5;
+  }
+  for (const [i, began] of lamps.flicker) {
+    const age = time - began;
+    const dark = age < 1.6 && (age < 0.14 || (age > 0.42 && age < 0.56) || (age > 0.9 && age < 1.45));
+    lamps.fixtures.setColorAt(i, dark || lamps.off.has(i) ? black : lamps.tint);
+    lamps.fixtures.instanceColor.needsUpdate = true;
+    if (age >= 1.6 || time <= 0) lamps.flicker.delete(i); else lamps.flicker.set(i, began);
+  }
   lamps.pool.forEach((light, k) => {
     const entry = near[k];
     if (!entry) { light.intensity = 0; return; }
@@ -274,14 +294,87 @@ export function relight(lamps, position, time) {
     light.position.y -= 0.25;
     // Some tubes are dying; their shimmer is slow and shallow on purpose.
     const dying = i % 11 === 3 ? 0.8 + 0.2 * Math.sin(time * 7 + i) * Math.sin(time * 2.3) : 1;
-    light.intensity = lamps.off.has(i) ? 0 : lamps.power * dying;
+    const age = time - (lamps.flicker.get(i) ?? -10);
+    const stutter = age < 0.14 || (age > 0.42 && age < 0.56) || (age > 0.9 && age < 1.45) ? 0.05 : 1;
+    light.intensity = lamps.off.has(i) ? 0 : lamps.power * dying * stutter;
   });
 }
 
 export function switchLamp(lamps, index, on) {
   if (on) lamps.off.delete(index); else lamps.off.add(index);
-  lamps.fixtures.setColorAt(index, on ? lamps.tint : new THREE.Color(0x111111));
+  lamps.fixtures.setColorAt(index, on ? lamps.tint : black);
   lamps.fixtures.instanceColor.needsUpdate = true;
+}
+
+/** A ragged blot, or with `drips` a stain that runs down a wall. */
+function blot(drips) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, 256, 256);
+  g.fillStyle = '#fff';
+  const circle = (x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+  const cy = drips ? 70 : 128;
+  circle(128, cy, 52);
+  for (let i = 0; i < 46; i += 1) {
+    const a = i * 2.39996;
+    const d = 30 + ((i * 37) % 60);
+    circle(128 + Math.cos(a) * d, cy + Math.sin(a) * d * (drips ? 0.6 : 1), 5 + ((i * 13) % 19));
+  }
+  for (let i = 0; drips && i < 9; i += 1) {
+    const x = 70 + i * 14;
+    const length = 40 + ((i * 71) % 130);
+    g.fillRect(x, cy, 4 + (i % 3) * 2, length);
+    circle(x + 3, cy + length, 6 + (i % 3));
+  }
+  return new THREE.CanvasTexture(c);
+}
+
+/** The black sludge: pools on the floor, stains on walls, slow drops from the ceiling. */
+function addGoo(scene, grid, H) {
+  const material = (map) => new THREE.MeshStandardMaterial({ color: 0x010102, roughness: 0.07, metalness: 0.55, alphaMap: map,
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const floor = material(blot(false));
+  const wall = material(blot(true));
+  const flat = new THREE.PlaneGeometry(1, 1);
+  const bead = new THREE.SphereGeometry(0.045, 8, 8);
+  const goo = [];
+  const drops = [];
+  const place = (mat, x, y, z, w, h, rx, ry) => {
+    const mesh = new THREE.Mesh(flat, mat);
+    mesh.position.set(x, y, z);
+    mesh.rotation.set(rx, ry, 0, 'YXZ');
+    mesh.scale.set(w, h, 1);
+    scene.add(mesh);
+  };
+  for (let i = SIZE; i < SIZE * (SIZE - 1); i += 1) {
+    if (grid[i] !== 0) continue;
+    const [px, pz] = at(i);
+    const roll = (i * 7331 + (i >> 3) * 977) % 101;
+    if (roll < 5 && i > SIZE * 3) {
+      const size = 1.4 + ((i * 17) % 10) / 4;
+      const x = px + (((i * 29) % 11) / 11 - 0.5) * 1.5;
+      const z = pz + (((i * 43) % 13) / 13 - 0.5) * 1.5;
+      place(floor, x, 0.014, z, size, size, -Math.PI / 2, i);
+      goo.push({ x, z, r: size * 0.32 });
+      if (H && drops.length < 24) {
+        place(floor, x, H - 0.012, z, size * 0.6, size * 0.6, Math.PI / 2, i * 2);
+        const mesh = new THREE.Mesh(bead, new THREE.MeshStandardMaterial({ color: 0x010102, roughness: 0.05, metalness: 0.6 }));
+        mesh.position.set(x, H, z);
+        mesh.scale.y = 1.8;
+        scene.add(mesh);
+        drops.push({ mesh, top: H, phase: (i % 17) / 17 });
+      }
+    }
+    const side = CELL / 2 - 0.012;
+    for (const [dx, dy, turn] of [[0, -1, 0], [-1, 0, Math.PI / 2]]) {
+      if (grid[i + dx + dy * SIZE] !== 1 || (i * 13 + dx * 7) % 17 !== 0) continue;
+      const height = H ? Math.min(H, 3.2) : 3;
+      place(wall, px + dx * side, height / 2 + (H ? H - height : 0.6), pz + dy * side, 2.2, height, 0, turn);
+    }
+  }
+  return { goo, drops };
 }
 
 export function disposeScene(scene) {

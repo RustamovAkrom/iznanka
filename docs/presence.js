@@ -1,7 +1,7 @@
 // No monsters. Only small things that happen where you are not looking.
 import * as THREE from 'three';
 import { footstep, whisper, thud, knock, heartbeat } from './audio.js';
-import { switchLamp, CELL } from './scene.js';
+import { switchLamp, CELL, SIZE } from './scene.js';
 
 const THOUGHTS = ['Не оборачивайся.', 'Кто-то только что перестал дышать.', 'Здесь было два шага. Твой один.',
   'Ты это уже проходил?', 'Оно не злое. Оно внимательное.', 'Позади стало тише.', 'Свет там горел.',
@@ -31,7 +31,7 @@ export function createPresence(world, config, say) {
     const { lamps } = world;
     if (!lamps) return false;
     const behind = lamps.spots.map((p, i) => [Math.hypot(p.x - player.x, p.z - player.z), i])
-      .filter(([d, i]) => d > 4 && d < 24 && !lamps.off.has(i) && unseen(lamps.spots[i], player))
+      .filter(([d, i]) => d > 5 && d < 34 && !lamps.off.has(i) && unseen(lamps.spots[i], player))
       .sort((a, b) => b[0] - a[0]).slice(0, 4);
     behind.forEach(([, i], k) => {
       darkened.set(i, 7 + k * 0.6);
@@ -63,7 +63,7 @@ export function createPresence(world, config, say) {
       const side = 0.9 + (i % 2) * 0.28;
       const x = player.x + fx * along + fz * side;
       const z = player.z + fz * along - fx * side;
-      if (world.grid[Math.floor(z / CELL) * 41 + Math.floor(x / CELL)] !== 0) continue;
+      if (world.grid[Math.floor(z / CELL) * SIZE + Math.floor(x / CELL)] !== 0) continue;
       const mark = new THREE.Mesh(printShape, printMaterial);
       mark.rotation.x = -Math.PI / 2;
       mark.scale.set(1, 1.7, 1);

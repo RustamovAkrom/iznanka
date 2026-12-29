@@ -1,5 +1,5 @@
 // Keyboard, mouse and touch. `code` names physical keys, so any layout works.
-export const input = { keys: new Set(), stickX: 0, stickY: 0, lookX: 0, lookY: 0, jump: false, torch: false };
+export const input = { keys: new Set(), stickX: 0, stickY: 0, lookX: 0, lookY: 0, edge: 0, jump: false, torch: false };
 
 const canvas = document.getElementById('view');
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -22,15 +22,19 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => input.keys.delete(e.code));
 addEventListener('blur', () => input.keys.clear());
 
-// Mouse look: captured pointer, or plain dragging if the browser refuses the capture.
-let dragging = false;
-canvas.addEventListener('mousedown', () => { dragging = true; lock(); });
-addEventListener('mouseup', () => { dragging = false; });
+// Mouse look. Normally the pointer is captured; if the browser refuses, moving the mouse still
+// turns the view and resting it at a screen edge keeps turning, so it never "runs out".
+export const locked = () => document.pointerLockElement === canvas;
+canvas.addEventListener('mousedown', () => { if (!locked()) lock(); });
 addEventListener('mousemove', (e) => {
-  if (document.pointerLockElement !== canvas && !dragging) return;
-  input.lookX += e.movementX;
-  input.lookY += e.movementY;
+  if (touch) return;
+  const x = e.clientX / innerWidth;
+  input.edge = locked() ? 0 : x < 0.08 ? -1 : x > 0.92 ? 1 : 0;
+  // Some browsers report a single huge jump right after capturing: cap it.
+  input.lookX += Math.max(-150, Math.min(150, e.movementX));
+  input.lookY += Math.max(-150, Math.min(150, e.movementY));
 });
+document.addEventListener('mouseleave', () => { if (!locked()) input.edge = 0; });
 
 const stick = document.getElementById('stick');
 const knob = document.getElementById('knob');

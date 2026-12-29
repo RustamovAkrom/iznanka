@@ -6,11 +6,11 @@ import { generate, collide } from './core.js';
 import { createPresence } from './presence.js';
 import { startAudio, setVolume, pauseAudio, playLevel, updateAudio, footstep, chime, thud } from './audio.js';
 import { camera, torch, mount, draw } from './render.js';
-import { input, isTouch, lock } from './input.js';
+import { input, isTouch, lock, locked } from './input.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'iznanka';
-const save = Object.assign({ unlocked: 0, run: 1, volume: 0.7, sense: 1, calm: matchMedia('(prefers-reduced-motion: reduce)').matches },
+const save = Object.assign({ full: true, unlocked: 0, run: 1, volume: 0.7, sense: 1, calm: matchMedia('(prefers-reduced-motion: reduce)').matches },
   JSON.parse(localStorage.getItem(STORE) || '{}'));
 const persist = () => localStorage.setItem(STORE, JSON.stringify(save));
 
@@ -77,7 +77,7 @@ function addBalls(scene, grid, count) {
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.22, 18, 14), new THREE.MeshStandardMaterial({ color: colors[balls.length % 4], roughness: 0.3 }));
     mesh.castShadow = true;
     scene.add(mesh);
-    balls.push({ mesh, x: near ? 4 + Math.random() * 8 : (x + Math.random()) * CELL, z: near ? 4 + Math.random() * 8 : (z + Math.random()) * CELL,
+    balls.push({ mesh, x: near ? 6 + Math.random() * 11 : (x + Math.random()) * CELL, z: near ? 6 + Math.random() * 11 : (z + Math.random()) * CELL,
       y: 0.22 + Math.random(), vx: 0, vy: 0, vz: 0 });
   }
   return balls;
@@ -142,13 +142,15 @@ function move(dt) {
   player.yaw -= input.lookX * 0.0022 * save.sense;
   player.pitch = THREE.MathUtils.clamp(player.pitch - input.lookY * 0.0022 * save.sense, -1.45, 1.45);
   input.lookX = input.lookY = 0;
+  player.yaw -= input.edge * 1.9 * dt * save.sense;
   let forward = axis('KeyW', 'ArrowUp', 'KeyS', 'ArrowDown') - input.stickY;
   let side = axis('KeyD', 'ArrowRight', 'KeyA', 'ArrowLeft') + input.stickX;
   const length = Math.max(1, Math.hypot(forward, side));
   forward /= length;
   side /= length;
   const wading = world.grid[Math.floor(player.z / CELL) * SIZE + Math.floor(player.x / CELL)] === 3 && player.y < 0.3;
-  const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(input.stickX, input.stickY) > 0.95 ? 5.4 : 3.1) * (wading ? 0.6 : 1);
+  const inGoo = player.y < 0.1 && world.goo.some((g) => Math.hypot(player.x - g.x, player.z - g.z) < g.r);
+  const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(input.stickX, input.stickY) > 0.95 ? 6.4 : 3.6) * (wading ? 0.6 : 1) * (inGoo ? 0.45 : 1);
   const sin = Math.sin(player.yaw);
   const cos = Math.cos(player.yaw);
   const ease = 1 - Math.exp(-(player.y > 0.01 ? 2 : 11) * dt);
@@ -183,7 +185,7 @@ function move(dt) {
   if (walking) {
     const before = Math.floor(stride / Math.PI);
     stride += walked * dt * 2.1;
-    if (Math.floor(stride / Math.PI) !== before) footstep(wading ? 'water' : world.config.surface);
+    if (Math.floor(stride / Math.PI) !== before) footstep(inGoo ? 'goo' : wading ? 'water' : world.config.surface);
   }
   const bob = save.calm || !walking ? 0 : Math.sin(stride * 2) * 0.035;
   camera.position.set(player.x, 1.6 + player.y + bob, player.z);
@@ -261,6 +263,9 @@ function frame(now) {
     const walking = changing ? false : move(dt);
     if (!changing) goals(dt);
     moveBalls(dt);
+    // Black drops fall from the ceiling and start again.
+    for (const drop of world.drops) drop.mesh.position.y = drop.top - ((time * 0.45 + drop.phase) % 1) ** 2 * drop.top;
+    $('capture').hidden = isTouch || locked();
     world.presence.update(dt, player, walking, world.found);
     updateAudio(dt, world.presence.level);
   } else {
@@ -269,6 +274,7 @@ function frame(now) {
     camera.position.set(player.x, 1.6, player.z);
     camera.rotation.set(0, player.yaw, 0);
   }
+  document.body.classList.toggle('playing', running);
   if (world.waterTime) world.waterTime.value = time;
   lightTimer -= dt;
   if (lightTimer <= 0) { lightTimer = 0.1; relight(world.lamps, player, save.calm ? 0 : time); }
@@ -280,6 +286,8 @@ function openMenu() {
   document.exitPointerLock?.();
   pauseAudio(true);
   $('menu').hidden = false;
+  $('capture').hidden = true;
+  input.edge = 0;
   $('subtitle').classList.remove('shown');
   $('hud').hidden = true;
   $('touch').hidden = true;
@@ -307,6 +315,8 @@ function enter(index) {
   document.activeElement?.blur();
   running = true;
   lock();
+  // Full screen keeps the mouse inside the game.
+  if (save.full && !isTouch) document.documentElement.requestFullscreen?.().then(lock).catch(() => {});
 }
 
 for (const id of ['volume', 'sense']) {
@@ -315,6 +325,8 @@ for (const id of ['volume', 'sense']) {
 }
 $('calm').checked = save.calm;
 $('calm').addEventListener('change', () => { save.calm = $('calm').checked; persist(); });
+$('full').checked = save.full;
+$('full').addEventListener('change', () => { save.full = $('full').checked; persist(); });
 $('play').addEventListener('click', () => enter(world ? world.index : save.unlocked));
 $('menuButton').addEventListener('click', openMenu);
 addEventListener('keydown', (e) => { if (e.code === 'Escape' && running) openMenu(); });

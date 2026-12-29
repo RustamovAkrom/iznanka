@@ -17,6 +17,7 @@
   <div id="cross" aria-hidden="true"></div>
   <button type="button" id="menuButton">Меню</button>
 </div>
+<div id="capture" hidden>Кликни, чтобы захватить мышь</div>
 <div id="subtitle" role="status" aria-live="polite"></div>
 <div id="fade" aria-hidden="true"></div>
 <div id="touch" hidden>
@@ -34,10 +35,11 @@
   <div class="settings">
     <label>Громкость <input type="range" id="volume" min="0" max="1" step="0.05" value="0.7"></label>
     <label>Чувствительность <input type="range" id="sense" min="0.3" max="2" step="0.1" value="1"></label>
+    <label><input type="checkbox" id="full"> Во весь экран</label>
     <label><input type="checkbox" id="calm"> Без качания камеры и мерцания</label>
   </div>
   <p class="help">WASD или стрелки — идти · мышь — смотреть · Shift — бежать · пробел — прыжок · F — фонарь · Esc — меню.<br>
-    Найди три записки, потом дверь со светом. Лучше в наушниках.</p>
+    Найди три записки, потом дверь со светом. Лучше в наушниках.<br>В игре мигают лампы: если это неприятно, включи «Без качания камеры и мерцания».</p>
 </section>
 <script type="module" src="game.js"></script>
 </body>

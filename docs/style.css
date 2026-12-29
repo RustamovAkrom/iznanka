@@ -37,3 +37,8 @@ h1 { margin: 0; font-size: clamp(40px, 9vw, 84px); letter-spacing: 0.35em; paddi
 #hud[hidden], #menu[hidden], #touch[hidden] { display: none; }
 @media (max-width: 640px) { #compass { top: 64px; } #place { font-size: 13px; max-width: 70vw; } }
 @media (max-width: 640px) { #notes { top: 54px; } #compass { top: 82px; } }
+body.playing, body.playing #view { cursor: none; }
+body.playing button { cursor: pointer; }
+#capture { position: fixed; left: 50%; top: 58%; translate: -50% 0; padding: 8px 16px; border: 1px solid var(--line);
+  border-radius: 4px; background: rgb(0 0 0 / 60%); color: var(--dim); font-size: 13px; pointer-events: none; }
+#capture[hidden] { display: none; }

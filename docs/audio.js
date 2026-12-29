@@ -127,7 +127,7 @@ function burst(type, freq, q, gain, length, pan = 0, delay = 0) {
 }
 
 const surfaces = { carpet: [420, 0.8, 0.16], tile: [2400, 1.2, 0.13], concrete: [1100, 0.9, 0.16], metal: [3100, 6, 0.2],
-  foam: [300, 0.7, 0.12], grass: [3600, 0.6, 0.07], water: [900, 0.5, 0.3] };
+  foam: [300, 0.7, 0.12], grass: [3600, 0.6, 0.07], water: [900, 0.5, 0.3], goo: [230, 3.5, 0.45] };
 
 export function footstep(surface, pan = 0, loud = 1, delay = 0) {
   const [freq, q, gain] = surfaces[surface];
