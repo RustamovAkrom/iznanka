@@ -1,0 +1,135 @@
+namespace liminal
+
+// The door between the page and the minds: state lives in boxes, the page keeps a handle,
+// passes what it sees as numbers and reads back numbers. The layouts below are mirrored in
+// docs/brain.js.
+
+/// health, danger, events, then for each hunter: x, z, yaw, stride, speed, rage, bite, sounds, mode.
+pub const PACK_OUT: u64 = 57
+pub const FEAR_OUT: u64 = 22
+
+fn bit(flag: f64) -> bool { flag != 0.0 }
+
+fn flag(value: bool) -> f64 { if value { 1.0 } else { 0.0 } }
+
+fn report(pack: Pack, events: u64, mut out: [f64]) {
+    out[0] = pack.health
+    out[1] = pack.danger
+    out[2] = events.to_f64()
+    for i in 0..HUNTERS {
+        let a = pack.animals[i]
+        let base = 3 + i * 9
+        out[base] = a.at.x
+        out[base + 1] = a.at.z
+        out[base + 2] = a.yaw
+        out[base + 3] = a.stride
+        out[base + 4] = a.speed
+        out[base + 5] = a.rage
+        out[base + 6] = a.bite
+        out[base + 7] = a.sounds.to_f64()
+        out[base + 8] = a.mode.to_f64()
+    }
+}
+
+@export("hunt_new")
+pub fn hunt_new(grid: [u8], seed: u32, x: f64, z: f64) -> u64 {
+    if grid.len() < SIZE * SIZE { return 0 }
+    match std.hot.try_box_new(Pack.new(grid, seed.to_u64(), Spot { x, z })) {
+        .Ok(handle) => handle,
+        .Err(_) => 0,
+    }
+}
+
+/// seen: dt, x, z, pace, crouching, hiding, torch.
+@export("hunt_step")
+pub fn hunt_step(handle: u64, grid: [u8], seen: [f64], mut out: [f64]) {
+    if grid.len() < SIZE * SIZE || seen.len() < 7 || out.len() < PACK_OUT { return }
+    let prey = Prey { at: Spot { x: seen[1], z: seen[2] }, pace: seen[3], crouching: bit(seen[4]), hiding: bit(seen[5]), torch: bit(seen[6]) }
+    let pack = std.hot.box_take<Pack>(handle)
+    let events = pack.step(grid, prey, seen[0])
+    report(pack, events, mut out)
+    std.hot.box_put(handle, move pack)
+}
+
+@export("hunt_noise")
+pub fn hunt_noise(handle: u64, x: f64, z: f64, radius: f64) {
+    let pack = std.hot.box_take<Pack>(handle)
+    pack.noise(Spot { x, z }, radius)
+    std.hot.box_put(handle, move pack)
+}
+
+@export("hunt_nudge")
+pub fn hunt_nudge(handle: u64, x: f64, z: f64) {
+    let pack = std.hot.box_take<Pack>(handle)
+    pack.nudge(Spot { x, z })
+    std.hot.box_put(handle, move pack)
+}
+
+@export("hunt_retreat")
+pub fn hunt_retreat(handle: u64, grid: [u8]) {
+    if grid.len() < SIZE * SIZE { return }
+    let pack = std.hot.box_take<Pack>(handle)
+    pack.retreat(grid)
+    std.hot.box_put(handle, move pack)
+}
+
+@export("hunt_free")
+pub fn hunt_free(handle: u64) {
+    let _ = std.hot.try_box_drop<Pack>(handle)
+}
+
+@export("fear_new")
+pub fn fear_new(seed: u32, level: u32) -> u64 {
+    match std.hot.try_box_new(Fear.new(seed.to_u64(), level.to_u64())) {
+        .Ok(handle) => handle,
+        .Err(_) => 0,
+    }
+}
+
+/// seen: dt, x, z, yaw, sanity, exhausted, hunted, forest, dimmable, calm.
+@export("fear_step")
+pub fn fear_step(handle: u64, grid: [u8], seen: [f64], mut out: [f64]) {
+    if grid.len() < SIZE * SIZE || seen.len() < 10 || out.len() < FEAR_OUT { return }
+    let view = Scene {
+        at: Spot { x: seen[1], z: seen[2] }, yaw: seen[3], sanity: seen[4], exhausted: bit(seen[5]),
+        hunted: seen[6], forest: bit(seen[7]), dimmable: bit(seen[8]), calm: bit(seen[9])
+    }
+    let f = std.hot.box_take<Fear>(handle)
+    let c = f.step(grid, view, seen[0])
+    out[0] = f.menace
+    out[1] = f.tension
+    out[2] = f.veil
+    out[3] = flag(f.still())
+    out[4] = c.duck
+    out[5] = c.strike.to_f64()
+    out[6] = c.cue.to_f64()
+    out[7] = c.cue_side
+    out[8] = c.cue_distance
+    out[9] = c.line.to_f64()
+    out[10] = c.breath
+    out[11] = c.breath_side
+    out[12] = c.heartbeat
+    out[13] = c.step
+    out[14] = c.sting
+    out[15] = flag(c.retreat)
+    out[16] = flag(f.watcher)
+    out[17] = f.watcher_at.x
+    out[18] = f.watcher_at.z
+    // Eyes: 0 gone, 1 open, 2 blinking.
+    out[19] = if !f.eyes { 0.0 } else if f.age > 1.3 && f.age < 1.45 { 2.0 } else { 1.0 }
+    out[20] = f.eyes_at.x
+    out[21] = f.eyes_at.z
+    std.hot.box_put(handle, move f)
+}
+
+@export("fear_relax")
+pub fn fear_relax(handle: u64) {
+    let f = std.hot.box_take<Fear>(handle)
+    f.relax()
+    std.hot.box_put(handle, move f)
+}
+
+@export("fear_free")
+pub fn fear_free(handle: u64) {
+    let _ = std.hot.try_box_drop<Fear>(handle)
+}

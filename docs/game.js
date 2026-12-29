@@ -106,7 +106,7 @@ function moveBalls(dt) {
 }
 
 function load(index) {
-  if (world) { world.water?.dispose(); disposeScene(world.scene); }
+  if (world) { world.water?.dispose(); world.hunt?.free(); world.fear.free(); disposeScene(world.scene); }
   const config = LEVELS[index];
   const layout = generate(index, save.run * 97 + index);
   const built = buildScene(config, layout.grid, index, [layout.start, layout.exit, ...layout.notes]);
@@ -118,7 +118,7 @@ function load(index) {
   world.survival = createSurvival(built.scene, layout.grid, layout.start, say, !config.jungle);
   world.start = layout.start;
   world.life = createLife(world, config, say);
-  world.hunt = config.jungle ? createHunt(built.scene, layout.grid, layout.start, say) : null;
+  world.hunt = config.jungle ? createHunt(built.scene, layout.start, say) : null;
   $('healthRow').hidden = !world.hunt;
   $('blood').style.opacity = 0;
   $('crouch').hidden = !world.hunt;
@@ -430,6 +430,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && run
 openMenu();
 load(Math.min(save.unlocked, LEVELS.length - 1));
 requestAnimationFrame(frame);
+
 
 
 

@@ -1,0 +1,156 @@
+namespace liminal
+
+fn field() -> Vec<u8> {
+    let grid: Vec<u8> = Vec.filled(SIZE * SIZE, FLOOR)
+    for i in 0..SIZE {
+        grid[i] = WALL
+        grid[SIZE * (SIZE - 1) + i] = WALL
+        grid[i * SIZE] = WALL
+        grid[i * SIZE + SIZE - 1] = WALL
+    }
+    grid
+}
+
+fn standing(x: f64, z: f64) -> Prey { Prey { at: Spot { x, z }, pace: 0.0, crouching: false, hiding: false, torch: false } }
+
+/// A pack with one raptor at (100, 100) looking towards +z and the others far away.
+fn staged(grid: [u8]) -> Pack {
+    let pack = Pack.new(grid, 7, Spot { x: 8.0, z: 8.0 })
+    for i in 0..HUNTERS { pack.animals[i].at = Spot { x: 220.0, z: 220.0 }
+        pack.animals[i].goal = Spot { x: 220.0, z: 220.0 }
+        pack.animals[i].way = Spot { x: 220.0, z: 220.0 } }
+    pack.animals[0].at = Spot { x: 100.0, z: 100.0 }
+    pack.animals[0].goal = Spot { x: 100.0, z: 101.0 }
+    pack.animals[0].way = Spot { x: 100.0, z: 101.0 }
+    pack.animals[0].yaw = 0.0
+    pack
+}
+
+test "nothing notices the player during the first seconds" {
+    let grid = field()
+    let pack = staged(grid)
+    for _ in 0..100 { let _ = pack.step(grid, standing(100.0, 108.0), 0.1) }
+    assert pack.animals[0].mode == WANDER
+    assert pack.health == 100.0
+}
+
+test "a player in view is chased, bitten and in the end killed" {
+    let grid = field()
+    let pack = staged(grid)
+    pack.grace = 0.0
+    let bitten = false
+    let died = false
+    for _ in 0..400 {
+        let events = pack.step(grid, standing(100.0, 108.0), 0.05)
+        if pack.health < 80.0 { bitten = true }
+        if events / DIED % 2 == 1 {
+            died = true
+            break
+        }
+    }
+    assert bitten
+    assert died
+    assert pack.health == 100.0
+    assert pack.animals[0].mode == WANDER
+}
+
+test "a wall between them hides the player" {
+    let grid = field()
+    for x in 1..SIZE - 1 { grid[24 * SIZE + x] = WALL }
+    assert screened(grid, Spot { x: 100.0, z: 96.0 }, Spot { x: 100.0, z: 110.0 })
+    assert !screened(grid, Spot { x: 100.0, z: 80.0 }, Spot { x: 100.0, z: 94.0 })
+}
+
+test "crouching in ferns shortens what they see and a torch lengthens it" {
+    let kind = kind_of(false)
+    let open_ground = standing(0.0, 0.0)
+    let ferns = Prey { at: open_ground.at, pace: 0.0, crouching: true, hiding: true, torch: false }
+    let lit = Prey { at: open_ground.at, pace: 0.0, crouching: false, hiding: false, torch: true }
+    assert sight_range(kind, WANDER, ferns) < 4.0
+    assert sight_range(kind, WANDER, open_ground) == kind.sight
+    assert sight_range(kind, WANDER, lit) > kind.sight
+    assert earshot(6.0) > earshot(3.0) && earshot(1.0) < earshot(3.0) && earshot(0.0) == 0.0
+}
+
+test "a noise draws an idle animal and a retreat calls it off" {
+    let grid = field()
+    let pack = staged(grid)
+    pack.noise(Spot { x: 90.0, z: 90.0 }, 26.0)
+    assert pack.animals[0].mode == SEARCH
+    assert pack.animals[1].mode == WANDER
+    pack.retreat(grid)
+    assert pack.animals[0].mode == WANDER
+}
+
+test "the way round a wall leads through its gap" {
+    let grid = field()
+    for x in 1..SIZE - 1 { grid[20 * SIZE + x] = WALL }
+    grid[20 * SIZE + 50] = FLOOR
+    let next = toward(grid, Spot { x: 42.0, z: 75.0 }, Spot { x: 42.0, z: 100.0 })
+    assert next.x > 42.0
+}
+
+fn onlooker(forest: bool, hunted: f64) -> Scene {
+    Scene {
+        at: Spot { x: 100.0, z: 100.0 }, yaw: 0.0, sanity: 100.0, exhausted: false,
+        hunted, forest, dimmable: true, calm: false
+    }
+}
+
+test "the director builds, falls silent, strikes and then rests" {
+    let grid = field()
+    for seed in 1..20 {
+        let f = Fear.new(seed, 3)
+        let seen: Vec<u8> = []
+        seen.push(f.phase)
+        let strikes: u64 = 0
+        for _ in 0..1200 {
+            let cues = f.step(grid, onlooker(false, 0.0), 0.1)
+            if seen[seen.len() - 1] != f.phase { seen.push(f.phase) }
+            if cues.strike != NONE {
+                strikes += 1
+                assert seen[seen.len() - 2] == HUSH
+                assert cues.duck == 1.0
+            }
+        }
+        assert seen[0] == QUIET && seen[1] == BUILD && seen[2] == HUSH && seen[3] == PEAK && seen[4] == RELIEF
+        assert strikes >= 1
+    }
+}
+
+test "the same scare never comes twice in a row and the forest keeps to its own" {
+    let grid = field()
+    for seed in 1..10 {
+        for forest in 0..2 {
+            let f = Fear.new(seed, 10)
+            let previous = NONE
+            for _ in 0..12000 {
+                let cues = f.step(grid, onlooker(forest == 1, 0.0), 0.1)
+                if cues.strike == NONE { continue }
+                assert cues.strike != previous
+                if forest == 1 { assert cues.strike == STALK || cues.strike == APPROACH || cues.strike == EYES }
+                else { assert cues.strike != STALK }
+                previous = cues.strike
+            }
+        }
+    }
+}
+
+test "after a long chase the hunters are called off" {
+    let grid = field()
+    let f = Fear.new(1, 9)
+    let called = false
+    for _ in 0..300 {
+        if f.step(grid, onlooker(true, 1.0), 0.1).retreat { called = true }
+    }
+    assert called
+}
+
+test "looking straight at the figure makes it vanish" {
+    let grid = field()
+    let f = Fear.new(1, 1)
+    f.watcher = true
+    f.watcher_at = Spot { x: 100.0, z: 80.0 }
+    for _ in 0..8 { let _ = f.step(grid, onlooker(false, 0.0), 0.1) }
+    assert !f.watcher
+}

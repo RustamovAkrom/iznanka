@@ -1,0 +1,346 @@
+namespace liminal
+
+// The hunters of the night forest: they wander, hear, see, stalk and run the player down.
+// Everything they decide is here; the page only draws them and plays their voices.
+
+pub const CELL: f64 = 4.2
+pub const HUNTERS: u64 = 6
+
+pub const WANDER: u8 = 0
+pub const SEARCH: u8 = 1
+pub const CHASE: u8 = 2
+
+// Sounds an animal made during one step.
+pub const ROAR: u64 = 1
+pub const GROWL: u64 = 2
+pub const CHIRP: u64 = 4
+pub const STEP: u64 = 8
+pub const BITE: u64 = 16
+
+// What happened to the player.
+pub const DIED: u64 = 1
+pub const SPOTTED: u64 = 2
+
+@derive(Copy)
+pub struct Spot { x: f64, z: f64 }
+
+pub fn distance(a: Spot, b: Spot) -> f64 { std.f64.hypot(a.x - b.x, a.z - b.z) }
+
+/// A number in [0, 1).
+pub fn Rng.unit(mut r: Rng) -> f64 { r.below(1000000).to_f64() / 1000000.0 }
+
+pub fn Rng.between(mut r: Rng, low: f64, high: f64) -> f64 { low + r.unit() * (high - low) }
+
+fn cell_of(p: Spot) -> u64 {
+    let x = std.f64.clamp(p.x / CELL, 0.0, SIZE.to_f64() - 1.0).to_u64()
+    let z = std.f64.clamp(p.z / CELL, 0.0, SIZE.to_f64() - 1.0).to_u64()
+    z * SIZE + x
+}
+
+fn centre(at: u64) -> Spot {
+    Spot { x: ((at % SIZE).to_f64() + 0.5) * CELL, z: ((at / SIZE).to_f64() + 0.5) * CELL }
+}
+
+@derive(Copy)
+pub struct Kind { walk: f64, run: f64, sight: f64, reach: f64, damage: f64, radius: f64, ears: f64, stride: f64 }
+
+pub fn kind_of(heavy: bool) -> Kind {
+    if heavy {
+        Kind { walk: 1.7, run: 5.1, sight: 26.0, reach: 3.9, damage: 65.0, radius: 1.3, ears: 1.2, stride: 1.05 }
+    } else {
+        Kind { walk: 1.5, run: 5.7, sight: 20.0, reach: 1.7, damage: 28.0, radius: 0.55, ears: 1.0, stride: 2.1 }
+    }
+}
+
+@derive(Copy)
+pub struct Animal {
+    heavy: bool
+    at: Spot
+    yaw: f64
+    mode: u8
+    goal: Spot
+    way: Spot
+    think: f64
+    alert: f64
+    memory: f64
+    stride: f64
+    speed: f64
+    rage: f64
+    cool: f64
+    bite: f64
+    voice: f64
+    sounds: u64
+}
+
+/// What the hunters can know about the player during one step.
+@derive(Copy)
+pub struct Prey {
+    at: Spot
+    pace: f64
+    crouching: bool
+    hiding: bool
+    torch: bool
+}
+
+pub struct Pack {
+    rng: Rng
+    start: Spot
+    grace: f64
+    health: f64
+    danger: f64
+    warned: bool
+    animals: [Animal; 6]
+}
+
+/// An open cell far from where the player wakes up.
+fn far_spot(grid: [u8], mut r: Rng, from: Spot) -> Spot {
+    let good: Vec<u64> = []
+    for at in 0..SIZE * SIZE {
+        if grid[at] == FLOOR && distance(centre(at), from) > 55.0 { good.push(at) }
+    }
+    if good.is_empty() { return centre(SIZE + 1) }
+    centre(good.get_cloned(r.below(good.len())) ?? SIZE + 1)
+}
+
+/// The next cell on the shortest way from `from` to `to`.
+pub fn toward(grid: [u8], from: Spot, to: Spot) -> Spot {
+    let source = cell_of(to)
+    let goal = cell_of(from)
+    if source == goal || !open(grid[source]) { return to }
+    let parent: Vec<u64> = Vec.filled(SIZE * SIZE, std.u64.MAX)
+    let queue: Vec<u64> = []
+    parent[source] = source
+    queue.push(source)
+    loop (head: u64 = 0) {
+        if head >= queue.len() { break to }
+        let at = queue.get_cloned(head) ?? 0
+        let around: [u64; 4] = [at - 1, at + 1, at - SIZE, at + SIZE]
+        for k in 0..4 {
+            let next = around[k]
+            if parent[next] != std.u64.MAX || !open(grid[next]) { continue }
+            parent[next] = at
+            queue.push(next)
+        }
+        if parent[goal] != std.u64.MAX {
+            break if parent[goal] == source { to } else { centre(parent[goal]) }
+        }
+        continue(head + 1)
+    }
+}
+
+/// Is there rock or trunk between the two?
+pub fn screened(grid: [u8], a: Spot, b: Spot) -> bool {
+    let d = distance(a, b)
+    loop (k: f64 = 1.5) {
+        if k >= d - 1.0 { break false }
+        let p = Spot { x: a.x + (b.x - a.x) * k / d, z: a.z + (b.z - a.z) * k / d }
+        let c = grid[cell_of(p)]
+        if c == WALL { break true }
+        if c == PILLAR && std.f64.hypot(std.f64.rem_euclid(p.x, CELL) - CELL / 2.0, std.f64.rem_euclid(p.z, CELL) - CELL / 2.0) < 0.9 { break true }
+        continue(k + 1.0)
+    }
+}
+
+/// How far an animal sees this player: less when low or among ferns, more with a torch.
+pub fn sight_range(kind: Kind, mode: u8, prey: Prey) -> f64 {
+    let low = if prey.crouching { 0.55 } else { 1.0 }
+    let ferns = if prey.hiding { 0.3 } else { 1.0 }
+    let light = if prey.torch { 1.5 } else { 1.0 }
+    let hot = if mode == CHASE { 1.5 } else { 1.0 }
+    kind.sight * low * ferns * light * hot
+}
+
+/// Running is heard far, walking near, creeping hardly at all.
+pub fn earshot(pace: f64) -> f64 {
+    if pace > 4.5 { 24.0 } else if pace > 2.5 { 10.0 } else if pace > 0.3 { 3.0 } else { 0.0 }
+}
+
+pub fn Pack.new(grid: [u8], seed: u64, start: Spot) -> Pack {
+    let rng = Rng.new(seed)
+    let idle = Animal {
+        heavy: false, at: start, yaw: 0.0, mode: WANDER, goal: start, way: start, think: 0.0,
+        alert: 0.0, memory: 0.0, stride: 0.0, speed: 0.0, rage: 0.0, cool: 0.0, bite: 0.0, voice: 5.0, sounds: 0
+    }
+    let animals: [Animal; 6] = [idle, idle, idle, idle, idle, idle]
+    for i in 0..HUNTERS {
+        animals[i].heavy = i == HUNTERS - 1
+        animals[i].at = far_spot(grid, mut rng, start)
+        animals[i].way = animals[i].at
+        animals[i].goal = far_spot(grid, mut rng, start)
+        animals[i].yaw = rng.between(0.0, std.f64.TAU)
+        animals[i].voice = rng.between(3.0, 15.0)
+    }
+    Pack { rng, start, grace: 14.0, health: 100.0, danger: 0.0, warned: false, animals }
+}
+
+fn hunt_one(mut a: Animal, grid: [u8], mut r: Rng, prey: Prey, dt: f64, blind: bool, start: Spot) {
+    let kind = kind_of(a.heavy)
+    a.sounds = 0
+    let d = std.f64.max(distance(a.at, prey.at), 0.01)
+    let facing = ((prey.at.x - a.at.x) * std.f64.sin(a.yaw) + (prey.at.z - a.at.z) * std.f64.cos(a.yaw)) / d
+    let sees = !blind && d < sight_range(kind, a.mode, prey) && (facing > 0.35 || d < 3.5) && !screened(grid, a.at, prey.at)
+    let hears = !blind && d < earshot(prey.pace) * kind.ears
+    // Suspicion fills before a chase begins, faster when close.
+    let gain = if sees { 0.5 + 8.0 / std.f64.max(3.0, d) } else if hears { 0.45 } else { -0.18 }
+    a.alert = std.f64.clamp(a.alert + dt * gain, 0.0, 1.0)
+
+    if a.alert >= 1.0 && a.mode != CHASE {
+        a.mode = CHASE
+        a.sounds += ROAR
+    } else if a.alert > 0.25 && a.mode == WANDER {
+        a.mode = SEARCH
+        a.goal = prey.at
+        a.memory = 7.0
+        a.sounds += GROWL
+    }
+
+    if a.mode == CHASE {
+        if sees || hears || d < 4.0 {
+            a.goal = prey.at
+            a.memory = 5.0
+        } else {
+            a.memory -= dt
+            if a.memory <= 0.0 {
+                a.mode = SEARCH
+                a.memory = 8.0
+                a.alert = 0.3
+            }
+        }
+    } else if a.mode == SEARCH {
+        a.memory -= dt
+        if a.memory <= 0.0 {
+            a.mode = WANDER
+            a.goal = far_spot(grid, mut r, start)
+        }
+    } else if distance(a.at, a.goal) < 3.0 {
+        a.goal = far_spot(grid, mut r, start)
+        a.think = 0.0
+    }
+
+    a.think -= dt
+    if a.think <= 0.0 {
+        a.way = toward(grid, a.at, a.goal)
+        a.think = r.between(0.25, 0.4)
+    }
+    let wx = a.way.x - a.at.x
+    let wz = a.way.z - a.at.z
+    let gap = std.f64.hypot(wx, wz)
+    let arrived = distance(a.at, a.goal) < if a.mode == CHASE { kind.reach * 0.7 } else { 1.5 }
+    let want = if arrived || gap < 0.2 { 0.0 } else if a.mode == CHASE { kind.run } else if a.mode == SEARCH { kind.walk * 1.5 } else { kind.walk }
+    a.speed += (want - a.speed) * std.f64.min(1.0, dt * 3.0)
+    if gap > 0.2 {
+        let off = std.f64.atan2(wx, wz) - a.yaw
+        let turn = std.f64.atan2(std.f64.sin(off), std.f64.cos(off))
+        a.yaw += std.f64.clamp(turn, -dt * 5.0, dt * 5.0)
+        let p: [f64; 2] = [(a.at.x + std.f64.sin(a.yaw) * a.speed * dt) / CELL, (a.at.z + std.f64.cos(a.yaw) * a.speed * dt) / CELL]
+        resolve(mut p, grid, kind.radius / CELL)
+        a.at = Spot { x: p[0] * CELL, z: p[1] * CELL }
+    }
+
+    // Jaws reach the player; the body never passes through them.
+    let near = distance(a.at, prey.at)
+    let room = kind.reach * 0.9
+    if near < room && near > 0.01 {
+        a.at = Spot { x: prey.at.x - (prey.at.x - a.at.x) / near * room, z: prey.at.z - (prey.at.z - a.at.z) / near * room }
+    }
+
+    let before = std.f64.floor(a.stride / std.f64.PI)
+    a.stride += a.speed * dt * kind.stride
+    if a.speed > 0.4 && std.f64.floor(a.stride / std.f64.PI) != before { a.sounds += STEP }
+    a.voice -= dt
+    if a.voice <= 0.0 {
+        let call = if a.mode == WANDER && !a.heavy { CHIRP } else { GROWL }
+        if a.sounds / call % 2 == 0 { a.sounds += call }
+        a.voice = r.between(5.0, 16.0)
+    }
+
+    a.cool -= dt
+    a.bite = std.f64.max(0.0, a.bite - dt * 2.4)
+    let mood = if a.mode == CHASE { 1.0 } else { a.alert * 0.6 }
+    a.rage += (mood - a.rage) * std.f64.min(1.0, dt * 3.0)
+    if d < kind.reach && a.cool <= 0.0 && a.mode == CHASE {
+        a.cool = 1.8
+        a.bite = 1.0
+        a.sounds += BITE
+    }
+}
+
+/// One step of the whole pack. Returns the event bits.
+pub fn Pack.step(mut pack: Pack, grid: [u8], prey: Prey, dt: f64) -> u64 {
+    pack.grace -= dt
+    pack.danger = 0.0
+    pack.health = std.f64.min(100.0, pack.health + dt * 1.2)
+    let events: u64 = 0
+    for i in 0..HUNTERS {
+        let a = pack.animals[i]
+        hunt_one(mut a, grid, mut pack.rng, prey, dt, pack.grace > 0.0, pack.start)
+        pack.animals[i] = a
+        if a.sounds / ROAR % 2 == 1 && !pack.warned {
+            pack.warned = true
+            events += SPOTTED
+        }
+        if a.sounds / BITE % 2 == 1 { pack.health -= kind_of(a.heavy).damage }
+        let near = if distance(a.at, prey.at) < 14.0 { 0.25 } else { 0.0 }
+        let threat = if a.mode == CHASE { 1.0 } else { a.alert * 0.7 + near }
+        pack.danger = std.f64.max(pack.danger, threat)
+    }
+    if pack.health <= 0.0 {
+        pack.health = 100.0
+        pack.scatter_away(grid, 14.0)
+        events += DIED
+    }
+    events
+}
+
+/// Every hunter forgets the player and goes far off; for `quiet` seconds none of them notices anything.
+pub fn Pack.scatter_away(mut pack: Pack, grid: [u8], quiet: f64) {
+    pack.grace = quiet
+    for i in 0..HUNTERS {
+        pack.animals[i].at = far_spot(grid, mut pack.rng, pack.start)
+        pack.animals[i].way = pack.animals[i].at
+        pack.animals[i].goal = far_spot(grid, mut pack.rng, pack.start)
+        pack.animals[i].mode = WANDER
+        pack.animals[i].alert = 0.0
+        pack.animals[i].speed = 0.0
+    }
+}
+
+/// After a long chase they give up where they stand and walk off.
+pub fn Pack.retreat(mut pack: Pack, grid: [u8]) {
+    pack.grace = 9.0
+    for i in 0..HUNTERS {
+        pack.animals[i].mode = WANDER
+        pack.animals[i].alert = 0.0
+        pack.animals[i].goal = far_spot(grid, mut pack.rng, pack.start)
+        pack.animals[i].think = 0.0
+    }
+}
+
+/// A loud thing happened: whoever can hear it goes to look.
+pub fn Pack.noise(mut pack: Pack, at: Spot, radius: f64) {
+    for i in 0..HUNTERS {
+        if pack.animals[i].mode == CHASE || distance(pack.animals[i].at, at) > radius { continue }
+        pack.animals[i].mode = SEARCH
+        pack.animals[i].goal = at
+        pack.animals[i].memory = 9.0
+        pack.animals[i].think = 0.0
+    }
+}
+
+/// The director sends the nearest idle one towards the player; it still has to find them.
+pub fn Pack.nudge(mut pack: Pack, player: Spot) {
+    let best = HUNTERS
+    let nearest = std.f64.MAX
+    for i in 0..HUNTERS {
+        let d = distance(pack.animals[i].at, player)
+        if pack.animals[i].mode != CHASE && d < nearest {
+            best = i
+            nearest = d
+        }
+    }
+    if best == HUNTERS { return }
+    pack.animals[best].mode = SEARCH
+    pack.animals[best].goal = Spot { x: player.x + pack.rng.between(-8.0, 8.0), z: player.z + pack.rng.between(-8.0, 8.0) }
+    pack.animals[best].memory = 22.0
+    pack.animals[best].think = 0.0
+}

@@ -26,3 +26,6 @@ export function collide(body, radius) {
   body.x = point[0] * CELL;
   body.z = point[1] * CELL;
 }
+
+/** The loaded module and the current level's grid, for the minds in brain.js. */
+export { wasm, gridAt, cells };

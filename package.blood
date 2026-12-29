@@ -2,5 +2,5 @@ Package {
     name: "liminal"
     version: "0.1.0"
     entry: "liminal.collide"
-    ffi: Ffi { symbols: ["generate", "collide"] }
+    ffi: Ffi { symbols: ["generate", "collide", "hunt_*", "fear_*"] }
 }
