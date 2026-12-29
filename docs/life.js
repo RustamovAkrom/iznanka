@@ -5,7 +5,7 @@ import { sfx } from './sfx.js';
 
 export function createLife(world, config, say) {
   const { scene, structures, things, water, grid } = world;
-  const physics = createPhysics(structures.ground, structures.pushOut);
+  const physics = createPhysics(structures.ground, structures.pushOut, (body) => world.hunt?.noise(body, 26));
   const devices = [];
   for (const thing of things) {
     const { object, body } = thing;

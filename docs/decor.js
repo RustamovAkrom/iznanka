@@ -251,6 +251,11 @@ const pieces = {
   },
   tv: () => [television(), 0.6],
   palm: () => [palm(), 0.5],
+  pebble: (rnd) => {
+    const g = new THREE.Group();
+    mesh(g, new THREE.DodecahedronGeometry(0.14), material(0x6a6e66, { roughness: 0.9 }), 0, 0.12, 0, rnd() * 3, rnd() * 3);
+    return { object: g, radius: 0, body: { r: 0.14, sound: 'thud', bounce: 0.3 } };
+  },
   arch: (rnd) => [arch(pastel[Math.floor(rnd() * pastel.length)]), 0],
 };
 
@@ -265,7 +270,7 @@ const SETS = [
   [['corner', 34]],
   [['bear', 22]],
   [['mailbox', 34], ['swing', 8]],
-  [['giantchair', 10], ['stairs', 9]],
+  [['pebble', 70]],
   [['lounge', 34], ['swallowed', 14], ['tv', 14], ['palm', 18], ['arch', 26]],
 ];
 const LATE = { ...SETS_A, ...SETS_B, ...SETS_C };
@@ -373,6 +378,7 @@ export function decorate(scene, config, level, grid, time, taken) {
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   const dust = new THREE.Points(geometry, new THREE.PointsMaterial({ color: 0xd8ceb0, size: 0.014, transparent: true, opacity: 0.45, depthWrite: false }));
   scene.add(dust);
+  if (config.jungle) dust.visible = false;
 
   return { furniture, things, goo, wet, dust };
 }

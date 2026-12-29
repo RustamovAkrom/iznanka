@@ -38,10 +38,10 @@ export const LEVELS = [
     height: 5.5, wall: 'house', floor: 'road', ceiling: null, pillar: 'wood',
     fog: [0x0a1024, 0.028], sky: [0x8098d8, 0x10141c, 0.4], lamp: [0xffc870, 24, 5, 'street'], exposure: 1.15,
     reverb: 2.6, hum: 0, surface: 'concrete', prop: null, night: true },
-  { name: 'Поле под нарисованным небом', intro: 'Здесь светло и красиво. И нигде не спрятаться.',
-    height: 4, wall: 'plaster', floor: 'grass', ceiling: null, pillar: 'plaster',
-    fog: [0xbfd4e8, 0.022], sky: [0xdfefff, 0x6a8a40, 1.5], lamp: null, exposure: 0.9,
-    reverb: 0.6, hum: 0, surface: 'grass', prop: 'door', grass: true },
+  { name: 'Юрская ночь', intro: 'Туман стоит по пояс. Здесь ты не один, и это не метафора.',
+    height: 9, wall: 'soil', floor: 'soil', ceiling: null, pillar: 'soil', jungle: true, night: true,
+    fog: [0x3a5c52, 0.05], sky: [0xa8c8e0, 0x283820, 1.9], lamp: null, exposure: 1.95, water: 0x142418, reflect: 0.15,
+    reverb: 1.2, hum: 0, surface: 'grass', prop: null },
   { name: 'Мебельный салон, 1990', intro: 'Всё расставлено для покупателей. Диваны вросли в пол. Они ждали слишком долго.',
     height: 4.2, wall: 'pastelwall', floor: 'terrazzo', ceiling: 'tiles', pillar: 'pastelwall',
     fog: [0x3a2c30, 0.042], sky: [0xffe0d0, 0x2a2030, 0.8], lamp: [0xffe6d0, 11, 4, 'panel'], exposure: 1.15,
@@ -58,7 +58,7 @@ export const NOTES = [
   ['Темнота не пустая. Она внимательная.', 'Батарейки на исходе, а дыхание нет.', 'Я выключил фонарь. Оно тоже замерло.'],
   ['Мы играли в прятки. Меня всё ещё ищут.', 'Красный мяч прикатился сам.', 'Раз, два, три. Четыре говорю не я.'],
   ['Мой дом тут есть. Свет в нём включён.', 'Почтовый ящик полон писем мне.', 'Соседей нет. Шторы есть.'],
-  ['Дверь в поле ведёт в поле.', 'Небо покрашено. Краска ещё свежая.', 'Ты почти вышел. Мы тоже.'],
+  ['Экспедиция, день 3: следы длиннее моей руки.', 'День 9: они охотятся стаей. Замри в папоротнике.', 'День 12: камень, брошенный в сторону, спас мне жизнь.'],
   ['Ценник на диване: мой возраст.', 'Продавец стоит так тихо, что стал аркой.', 'Я сел. Диван сел вместе со мной. Глубже.'],
 ];
 
@@ -138,3 +138,8 @@ for (const [index, exposure, fill] of [[0, 1.45, 1.6], [2, 1.75, 1.5], [3, 1.85,
   LEVELS[index].exposure = exposure;
   LEVELS[index].sky[2] *= fill;
 }
+
+// The suburb drowns in fog.
+Object.assign(LEVELS[8], { exposure: 1.25 });
+LEVELS[8].fog = [0x4a5468, 0.085];
+LEVELS[8].mist = true;

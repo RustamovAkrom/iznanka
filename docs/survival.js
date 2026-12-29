@@ -17,7 +17,7 @@ function bottle() {
   return group;
 }
 
-export function createSurvival(scene, grid, spawn, say) {
+export function createSurvival(scene, grid, spawn, say, solidWalls = true) {
   const open = [];
   for (let i = SIZE * 3; i < SIZE * (SIZE - 1); i += 1) if (grid[i] === 0) open.push(i);
   const pick = () => open[Math.floor(Math.random() * open.length)];
@@ -30,7 +30,7 @@ export function createSurvival(scene, grid, spawn, say) {
   });
 
   // One stretch of wall is not quite there.
-  const thin = open.filter((i) => grid[i - SIZE] === 1 && Math.hypot(at(i)[0] - spawn.x, at(i)[1] - spawn.z) > 20);
+  const thin = !solidWalls ? [] : open.filter((i) => grid[i - SIZE] === 1 && Math.hypot(at(i)[0] - spawn.x, at(i)[1] - spawn.z) > 20);
   let glitch = null;
   if (thin.length) {
     const [x, z] = at(thin[Math.floor(Math.random() * thin.length)]);

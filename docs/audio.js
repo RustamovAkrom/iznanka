@@ -159,3 +159,61 @@ export function ping(freq, length, gain, pan, bend = 1, delay = 0) {
   o.start(t);
   o.stop(t + length + 0.05);
 }
+
+/** A throat: a rough low tone that slides, trembles and breathes. */
+export function growl(from, to, length, gain, pan, rough = 27) {
+  if (!bus || ctx.state !== 'running') return;
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator();
+  const lfo = ctx.createOscillator();
+  const shake = ctx.createGain();
+  const filter = ctx.createBiquadFilter();
+  const g = ctx.createGain();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(from, t);
+  o.frequency.exponentialRampToValueAtTime(to, t + length);
+  lfo.frequency.value = rough;
+  shake.gain.value = from * 0.3;
+  lfo.connect(shake).connect(o.frequency);
+  filter.type = 'lowpass';
+  filter.frequency.value = from * 7;
+  filter.Q.value = 3;
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(gain, t + length * 0.18);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + length);
+  o.connect(filter).connect(g).connect(panned(pan));
+  o.start(t);
+  lfo.start(t);
+  o.stop(t + length);
+  lfo.stop(t + length);
+  burst('bandpass', from * 6, 1.5, gain * 0.5, length * 0.8, pan);
+}
+
+let forest = null;
+let drum = 0;
+
+/** Wind, insects and far calls; drums rise when something is after you. */
+export function updateForest(dt, gust, danger) {
+  if (!bus || ctx.state !== 'running') return;
+  if (forest?.bus !== bus) {
+    const wind = hiss(bus, 'bandpass', 420, 0.7, 0);
+    const insects = hiss(bus, 'bandpass', 5200, 18, 0);
+    wind.s.start();
+    insects.s.start();
+    forest = { bus, wind, insects };
+  }
+  forest.wind.g.gain.setTargetAtTime(0.05 + gust * 0.09, ctx.currentTime, 0.5);
+  forest.wind.f.frequency.setTargetAtTime(280 + gust * 300, ctx.currentTime, 0.5);
+  forest.insects.g.gain.setTargetAtTime(danger > 0.5 ? 0 : 0.035, ctx.currentTime, 0.4);
+  if (Math.random() < dt * 0.25 && danger < 0.5) {
+    const f = 700 + Math.random() * 1500;
+    const pan = Math.random() * 2 - 1;
+    [0, 0.18, 0.36].forEach((d, i) => ping(f * (1 - i * 0.08), 0.22, 0.025, pan, 1.35, d));
+  }
+  drum -= dt;
+  if (danger > 0.35 && drum <= 0) {
+    burst('lowpass', 85, 3, 0.9 * danger, 0.22);
+    burst('lowpass', 150, 3, 0.4 * danger, 0.12, 0, 0.16);
+    drum = 0.78 - danger * 0.45;
+  }
+}

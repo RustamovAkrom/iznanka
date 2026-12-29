@@ -1,5 +1,5 @@
 // Sounds of things, heard from where they are.
-import { emit, ping } from './audio.js';
+import { emit, ping, growl } from './audio.js';
 
 const last = new Map();
 
@@ -34,4 +34,23 @@ export function sfx(name, source, player, volume = 1) {
   last.set(source, now);
   const pan = Math.max(-1, Math.min(1, (dx * Math.cos(player.yaw) - dz * Math.sin(player.yaw)) / (distance || 1)));
   recipes[name](pan, volume / (1 + distance * 0.18));
+}
+
+const calls = {
+  roar: (pan, v, p) => { growl(150 * p + 40, 55 * p + 20, 1.9, 0.5 * v, pan, 31); growl(232 * p + 40, 90 * p + 20, 1.5, 0.22 * v, pan, 47); },
+  growl: (pan, v, p) => growl(90 * p + 20, 62 * p + 18, 1.2, 0.26 * v, pan, 22),
+  chirp: (pan, v) => { [0, 0.14, 0.26].forEach((d, i) => ping(1150 - i * 160, 0.12, 0.05 * v, pan, 0.65, d)); },
+  patter: (pan, v) => emit('lowpass', 420, 1, 0.5 * v, 0.11, pan),
+  stomp: (pan, v) => { emit('lowpass', 75, 2, 1.4 * v, 0.6, pan); emit('lowpass', 300, 1, 0.35 * v, 0.25, pan, 0.03); },
+  bite: (pan, v) => { emit('bandpass', 900, 2, 0.9 * v, 0.14, pan); emit('lowpass', 160, 1, 1 * v, 0.4, pan, 0.08); growl(180, 80, 0.5, 0.35 * v, pan, 40); },
+};
+
+/** An animal's voice or footfall, carried much further than small sounds. */
+export function beast(name, source, player, pitch) {
+  const dx = source.x - player.x;
+  const dz = source.z - player.z;
+  const distance = Math.hypot(dx, dz);
+  if (distance > 60) return;
+  const pan = Math.max(-1, Math.min(1, (dx * Math.cos(player.yaw) - dz * Math.sin(player.yaw)) / (distance || 1)));
+  calls[name](pan, 1 / (1 + distance * 0.09), pitch);
 }

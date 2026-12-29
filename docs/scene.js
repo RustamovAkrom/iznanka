@@ -6,6 +6,7 @@ import { createStructures } from './structures.js';
 import { createWater } from './water.js';
 import { occlusion, wallOcclusion, relief } from './realism.js';
 import { architecture } from './architecture.js';
+import { jungle } from './jungle.js';
 
 export const CELL = 4.2;
 export const SIZE = 57;
@@ -110,9 +111,9 @@ export function buildScene(config, grid, level, avoid) {
   const tall = Math.max(1, H / 3);
   const lit = config.wall === 'house' ? 'houseGlow' : config.glow;
   const wallExtra = lit ? { emissiveMap: texture(lit, 1, 1), emissive: 0xffffff, emissiveIntensity: 1.3 } : {};
-  scene.add(instances(new THREE.BoxGeometry(CELL, H, CELL), surface(config.wall, config.wall === 'house' ? 1 : CELL / 3, config.wall === 'house' ? 1 : tall, { aoMap: wallOcclusion(), ...wallExtra }), walls));
-  scene.add(instances(config.round ? new THREE.CylinderGeometry(0.55, 0.55, H, 32) : new THREE.BoxGeometry(0.96, H, 0.96), surface(config.pillar, config.round ? 2 : 0.5, tall, { aoMap: wallOcclusion() }), pillars));
-  scene.add(instances(new THREE.PlaneGeometry(CELL, 0.6), new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false }), shadows, false));
+  if (!config.jungle) scene.add(instances(new THREE.BoxGeometry(CELL, H, CELL), surface(config.wall, config.wall === 'house' ? 1 : CELL / 3, config.wall === 'house' ? 1 : tall, { aoMap: wallOcclusion(), ...wallExtra }), walls));
+  if (!config.jungle) scene.add(instances(config.round ? new THREE.CylinderGeometry(0.55, 0.55, H, 32) : new THREE.BoxGeometry(0.96, H, 0.96), surface(config.pillar, config.round ? 2 : 0.5, tall, { aoMap: wallOcclusion() }), pillars));
+  if (!config.jungle) scene.add(instances(new THREE.PlaneGeometry(CELL, 0.6), new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false }), shadows, false));
 
   if (config.wall === 'house') {
     const roofs = walls.map(([x, , z]) => [x, H + 0.8, z, 0, Math.PI / 4]);
@@ -156,11 +157,13 @@ export function buildScene(config, grid, level, avoid) {
       parked.push(item);
     }
   }
-  if (config.wall !== 'house' && !config.grass) addSkirting(scene, grid);
+  if (config.wall !== 'house' && !config.jungle) addSkirting(scene, grid);
 
   if (config.doors) addDoors(scene, grid);
   if (config.pipes) addPipes(scene, grid, H);
   architecture(scene, config, grid, level, time);
+  const forest = config.jungle ? jungle(scene, grid) : null;
+  if (config.mist) addMist(scene, grid);
   const lamps = addLamps(scene, config, grid);
   let seed = 77 + level * 13;
   const rnd = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
@@ -171,7 +174,7 @@ export function buildScene(config, grid, level, avoid) {
   structures.doors.forEach((d) => taken.add(cellOf(d)));
   for (const d of structures.decks) for (let dz = -1; dz <= 1; dz += 1) for (let dx = -1; dx <= 1; dx += 1) taken.add(cellOf({ x: d.x + dx * CELL, z: d.z + 1.6 + dz * CELL }));
   const { furniture, things, goo, wet, dust } = decorate(scene, config, level, grid, time, taken);
-  return { scene, furniture: parked.concat(furniture), lamps, water: mirror, surfaces, structures, things, time, goo, wet, dust };
+  return { scene, forest, furniture: parked.concat(furniture), lamps, water: mirror, surfaces, structures, things, time, goo, wet, dust };
 }
 
 function sky(config) {
@@ -230,6 +233,27 @@ function addPipes(scene, grid, H) {
   const pipe = new THREE.CylinderGeometry(0.12, 0.12, CELL, 10);
   pipe.rotateX(Math.PI / 2);
   scene.add(instances(pipe, new THREE.MeshStandardMaterial({ color: 0x6b4634, metalness: 0.7, roughness: 0.4 }), along, false));
+}
+
+/** Banks of fog lying over the street. */
+function addMist(scene, grid) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const soft = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+  soft.addColorStop(0, 'rgba(190,200,220,0.5)');
+  soft.addColorStop(1, 'rgba(190,200,220,0)');
+  g.fillStyle = soft;
+  g.fillRect(0, 0, 128, 128);
+  const material = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: 0.3, depthWrite: false });
+  for (let i = SIZE; i < SIZE * (SIZE - 1); i += 7) {
+    if (grid[i] !== 0) continue;
+    const sprite = new THREE.Sprite(material);
+    const [x, z] = at(i);
+    sprite.position.set(x, 0.5 + (i % 5) * 0.2, z);
+    sprite.scale.set(9, 2.2, 1);
+    scene.add(sprite);
+  }
 }
 
 /** Dark skirting boards: they give walls a base and a scale. */

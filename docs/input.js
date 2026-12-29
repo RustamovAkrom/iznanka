@@ -1,5 +1,5 @@
 // Keyboard, mouse and touch. `code` names physical keys, so any layout works.
-export const input = { keys: new Set(), stickX: 0, stickY: 0, lookX: 0, lookY: 0, edge: 0, jump: false, torch: false, use: false };
+export const input = { keys: new Set(), stickX: 0, stickY: 0, lookX: 0, lookY: 0, edge: 0, jump: false, torch: false, use: false, crouch: false };
 
 const canvas = document.getElementById('view');
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -71,3 +71,4 @@ for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type,
 document.getElementById('jump').addEventListener('pointerdown', () => { input.jump = true; });
 document.getElementById('torch').addEventListener('pointerdown', () => { input.torch = true; });
 document.getElementById('use').addEventListener('pointerdown', () => { input.use = true; });
+document.getElementById('crouch').addEventListener('click', () => { input.crouch = !input.crouch; });

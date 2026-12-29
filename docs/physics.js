@@ -2,7 +2,7 @@
 import { collide } from './core.js';
 import { sfx } from './sfx.js';
 
-export function createPhysics(ground, pushOut) {
+export function createPhysics(ground, pushOut, impact) {
   const bodies = [];
   let held = null;
 
@@ -26,7 +26,7 @@ export function createPhysics(ground, pushOut) {
       // A platform edge higher than the body is a wall, not a floor.
       if (floor - b.y > 0.5) { b.x -= b.vx * dt; b.z -= b.vz * dt; b.vx *= -b.bounce; b.vz *= -b.bounce; }
       else {
-        if (b.vy < -1.6) sfx(b.sound, b, player, Math.min(1, -b.vy / 6));
+        if (b.vy < -1.6) { sfx(b.sound, b, player, Math.min(1, -b.vy / 6)); impact?.(b); }
         b.y = floor;
         b.vy = b.vy < -1 ? -b.vy * b.bounce : 0;
         const slow = Math.exp(-(b.car ? 0.5 : b.friction) * dt);

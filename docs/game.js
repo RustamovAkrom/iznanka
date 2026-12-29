@@ -4,13 +4,14 @@ import { LEVELS } from './levels.js';
 import { buildScene, relight, disposeScene, CELL, SIZE } from './scene.js';
 import { generate, collide } from './core.js';
 import { createPresence } from './presence.js';
-import { startAudio, setVolume, pauseAudio, playLevel, updateAudio, footstep, chime, thud } from './audio.js';
+import { startAudio, setVolume, pauseAudio, playLevel, updateAudio, footstep, chime, thud, updateForest } from './audio.js';
 import { camera, torch, mount, draw, renderer, reflectRoom } from './render.js';
 import { input, isTouch, lock, locked } from './input.js';
 import { createCompass } from './compass.js';
 import { createSurvival } from './survival.js';
 import { createLife } from './life.js';
 import { createObjective } from './objectives.js';
+import { createHunt } from './hunt.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'iznanka';
@@ -113,9 +114,13 @@ function load(index) {
   world.balls = config.balls ? addBalls(built.scene, layout.grid, config.balls) : [];
   world.presence = createPresence(world, config, say);
   world.compass = createCompass(layout.grid, $('needle'), $('range'));
-  world.survival = createSurvival(built.scene, layout.grid, layout.start, say);
+  world.survival = createSurvival(built.scene, layout.grid, layout.start, say, !config.jungle);
   world.start = layout.start;
   world.life = createLife(world, config, say);
+  world.hunt = config.jungle ? createHunt(built.scene, layout.grid, layout.start, say) : null;
+  $('healthRow').hidden = !world.hunt;
+  $('blood').style.opacity = 0;
+  $('crouch').hidden = !world.hunt;
   world.objective = createObjective(world, index, layout.notes, layout.start, say);
   Object.assign(player, { x: layout.start.x, z: layout.start.z, y: 0, vx: 0, vy: 0, vz: 0, pitch: 0 });
   // Face whichever way has more room.
@@ -154,7 +159,9 @@ function move(dt) {
   const { state } = world.survival;
   const running = !state.tired && (keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(input.stickX, input.stickY) > 0.95);
   player.running = running && Math.hypot(player.vx, player.vz) > 4;
-  const speed = (running ? 6.4 : 3.6) * (wading ? 0.6 : 1) * (inGoo ? 0.45 : 1);
+  const crouching = keys.has('KeyC') || input.crouch;
+  player.crouching = crouching;
+  const speed = (crouching ? 1.7 : running ? 6.4 : 3.6) * (wading ? 0.6 : 1) * (inGoo ? 0.45 : 1);
   const sin = Math.sin(player.yaw);
   const cos = Math.cos(player.yaw);
   const ease = 1 - Math.exp(-(player.y > world.life.ground(player.x, player.z) + 0.01 ? 2 : 11) * dt);
@@ -200,7 +207,9 @@ function move(dt) {
     if (Math.floor(stride / Math.PI) !== before) footstep(inGoo ? 'goo' : wading || world.wet.some((w) => Math.hypot(player.x - w.x, player.z - w.z) < w.r) ? 'water' : world.config.surface);
   }
   const bob = save.calm || !walking ? 0 : Math.sin(stride * 2) * 0.035;
-  camera.position.set(player.x, 1.6 + player.y + bob, player.z);
+  // The eyes sink smoothly into a crouch.
+  player.eyes = (player.eyes ?? 1.6) + ((crouching ? 0.85 : 1.6) - (player.eyes ?? 1.6)) * Math.min(1, dt * 9);
+  camera.position.set(player.x, player.eyes + player.y + bob, player.z);
   camera.rotation.set(player.pitch, player.yaw, 0);
   return walking;
 }
@@ -225,6 +234,39 @@ async function advance() {
   }
   $('fade').classList.remove('dark');
   changing = false;
+}
+
+/** Hunters, the forest around them, and what they do to you. */
+function wild(dt, walking) {
+  const gust = world.forest.update(dt, time, player);
+  const { hunt, forest } = world;
+  const crouching = !!player.crouching;
+  const hiding = crouching && forest.hides.some((h) => Math.hypot(player.x - h.x, player.z - h.z) < h.r);
+  const before = hunt.state.health;
+  const event = hunt.update(dt, time, player, { crouching, hiding, torchOn: torch.intensity > 0, walking });
+  updateForest(dt, gust, hunt.state.danger);
+  if (hunt.state.health < before || event) splatter();
+  const wounded = (100 - hunt.state.health) / 100;
+  $('blood').style.opacity = Math.max(wounded * 0.9, Number($('blood').style.opacity) - dt * 0.25);
+  $('health').value = hunt.state.health;
+  if (hiding && hunt.state.danger > 0) $('hint').textContent = 'Ты скрыт в папоротнике';
+  if (event === 'dead') {
+    $('blood').style.opacity = 1;
+    footstep('goo', 0, 3);
+    blink(world.start, 'Тебя разорвали. Ты очнулся у входа. Записки всё ещё при тебе.');
+  }
+}
+
+/** Fresh drops on the eyes. */
+function splatter() {
+  const spots = Array.from({ length: 16 }, () => {
+    const side = Math.random() < 0.5;
+    const x = side ? (Math.random() < 0.5 ? Math.random() * 25 : 75 + Math.random() * 25) : Math.random() * 100;
+    const y = side ? Math.random() * 100 : (Math.random() < 0.5 ? Math.random() * 22 : 78 + Math.random() * 22);
+    const r = 1 + Math.random() ** 2 * 9;
+    return `radial-gradient(circle at ${x}% ${y}%, rgb(110 0 0 / 92%) 0, rgb(80 0 0 / 70%) ${r * 0.6}%, transparent ${r}%)`;
+  });
+  $('blood').style.backgroundImage = `${spots.join(',')}, radial-gradient(ellipse at center, transparent 45%, rgb(90 0 0 / 80%) 100%)`;
 }
 
 /** The E key: whatever is in front of you. */
@@ -300,6 +342,7 @@ function frame(now) {
     const walking = changing ? false : move(dt);
     if (!changing) goals(dt, walking);
     if (!changing) survive(dt);
+    if (world.hunt && !changing) wild(dt, walking);
     moveBalls(dt);
     if (!changing) interact();
     world.life.update(dt, time, player);
@@ -381,6 +424,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && run
 openMenu();
 load(Math.min(save.unlocked, LEVELS.length - 1));
 requestAnimationFrame(frame);
+
 
 
 

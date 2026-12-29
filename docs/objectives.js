@@ -6,7 +6,7 @@ import { chime } from './audio.js';
 import { sfx } from './sfx.js';
 import { mat, glow, group, box, rod, ball, ring } from './kit.js';
 
-const KINDS = ['notes', 'deliver', 'freeze', 'valves', 'stare', 'phones', 'order', 'deliver', 'notes', 'stare', 'stare',
+const KINDS = ['notes', 'deliver', 'freeze', 'valves', 'stare', 'phones', 'order', 'deliver', 'notes', 'notes', 'stare',
   'notes', 'deliver', 'valves', 'freeze', 'freeze', 'order', 'phones', 'valves', 'order', 'phones', 'order'];
 
 const COLORS = [['красный', 0xff3020], ['зелёный', 0x30e060], ['синий', 3174655]];

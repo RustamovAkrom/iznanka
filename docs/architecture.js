@@ -125,11 +125,6 @@ const signatures = {
     many(scene, new THREE.BoxGeometry(0.1, 0.9, 0.04), mat(0xc8c4b8), some(faces, 2).flatMap((f) => Array.from({ length: 10 }, (_, k) =>
       [f.x + f.nx * 0.7 - f.nz * (k * 0.4 - 1.8), 0.45, f.z + f.nz * 0.7 + f.nx * (k * 0.4 - 1.8), f.ry])));
   },
-  // 9 field: white door frames that lead nowhere.
-  9: ({ scene, open }) => {
-    many(scene, arched(1.4, 3), mat(0x0a0c10, { roughness: 1, side: THREE.DoubleSide }), some(open, 83, 11).map(([x, z, i]) => [x, 0, z, i]));
-    many(scene, new THREE.TorusGeometry(0.75, 0.09, 8, 32, Math.PI), mat(0xf4f0e8), some(open, 83, 11).map(([x, z, i]) => [x, 2.3, z, i]));
-  },
   // 10 showroom: neon sale signs and pastel arches.
   10: ({ scene, faces, passages, H }) => {
     many(scene, archway(H), mat(0xc89488), passages.map(([x, z, ry]) => [x, 0, z, ry]));
