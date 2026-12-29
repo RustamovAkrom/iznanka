@@ -98,13 +98,33 @@ function surface(prims, cell, blend, lumps) {
       faces.push(q[0], q[1], q[2], q[0], q[2], q[3]);
     }
   }
-  // Lumps, sinew and sag: push each point along nothing in particular.
-  for (const p of points) {
-    const amount = lumps * ((noise(p[0] * 17, p[1] * 9, p[2] * 17) - 0.5) + (noise(p[0] * 47, p[1] * 31, p[2] * 47) - 0.5) * 0.45);
-    p[0] += amount;
-    p[2] += amount;
-    p[1] += amount * 0.4;
+  // Take the stair steps out of the grid, then raise sinew and sag straight out of the skin.
+  const around = points.map(() => new Set());
+  for (let i = 0; i < faces.length; i += 3) {
+    const [a, b, c] = [faces[i], faces[i + 1], faces[i + 2]];
+    around[a].add(b).add(c); around[b].add(a).add(c); around[c].add(a).add(b);
   }
+  for (let pass = 0; pass < 3; pass += 1) {
+    const next = points.map((p, i) => {
+      const sum = [0, 0, 0];
+      for (const j of around[i]) for (let k = 0; k < 3; k += 1) sum[k] += points[j][k];
+      return p.map((v, k) => (around[i].size ? v + (sum[k] / around[i].size - v) * 0.5 : v));
+    });
+    next.forEach((p, i) => { points[i] = p; });
+  }
+  const normals = points.map(() => [0, 0, 0]);
+  for (let i = 0; i < faces.length; i += 3) {
+    const [a, b, c] = [points[faces[i]], points[faces[i + 1]], points[faces[i + 2]]];
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    for (let j = 0; j < 3; j += 1) for (let k = 0; k < 3; k += 1) normals[faces[i + j]][k] += n[k];
+  }
+  points.forEach((p, i) => {
+    const length = Math.hypot(...normals[i]) || 1;
+    const amount = lumps * ((noise(p[0] * 17, p[1] * 9, p[2] * 17) - 0.5) + (noise(p[0] * 47, p[1] * 31, p[2] * 47) - 0.5) * 0.3);
+    for (let k = 0; k < 3; k += 1) p[k] += (normals[i][k] / length) * amount;
+  });
   return { points, faces };
 }
 
@@ -123,8 +143,8 @@ function paint(points, { base, blotch, vein, veins = 0.5 }) {
 }
 
 /** Wet, pored skin: a fine bump worked into the lighting. */
-export function skinMaterial({ rough = 0.42, wet = 0.5, bump = 1, opacity = 1 } = {}) {
-  const material = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: rough, clearcoat: wet, clearcoatRoughness: 0.25,
+export function skinMaterial({ rough = 0.42, wet = 0.5, bump = 1.5, opacity = 1 } = {}) {
+  const material = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: Math.min(1, rough + 0.14), clearcoat: wet * 0.45, clearcoatRoughness: 0.38,
     transparent: opacity < 1, opacity });
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -157,7 +177,7 @@ float skinNoise(vec3 p) {
  * `bones` is {name: [parent, [x, y, z]]} in the resting pose; parents come first.
  * Returns the group, its bones by name, and `attach` for rigid parts such as teeth and eyes.
  */
-export function body({ bones, prims, hollows = [], skin, cell = 0.02, blend = 0.045, lumps = 0.022, material = {} }) {
+export function body({ bones, prims, hollows = [], clothes = [], wounds = [], skin, cell = 0.02, blend = 0.045, lumps = 0.022, material = {} }) {
   const names = Object.keys(bones);
   const made = {};
   for (const name of names) {
@@ -169,7 +189,9 @@ export function body({ bones, prims, hollows = [], skin, cell = 0.02, blend = 0.
     made[name] = bone;
     if (parent) made[parent].add(bone);
   }
-  const shapes = prims.map((p) => {
+  const thinnest = cell * 0.62;
+  const shapes = prims.map((raw) => {
+    const p = raw.hole ? raw : { ...raw, r1: Math.max(raw.r1, thinnest), r2: Math.max(raw.r2, thinnest) };
     const d = [p.b[0] - p.a[0], p.b[1] - p.a[1], p.b[2] - p.a[2]];
     return { ...p, d, len2: d[0] ** 2 + d[1] ** 2 + d[2] ** 2 || 1e-6 };
   });
@@ -192,12 +214,16 @@ export function body({ bones, prims, hollows = [], skin, cell = 0.02, blend = 0.
   const joints = new Uint16Array(points.length * 4);
   const weights = new Float32Array(points.length * 4);
   const solid = shapes.filter((p) => !p.hole);
+  // A vertex follows its own length of flesh and the joints next to it, never a limb that merely
+  // passes close by: that is what drags skin into webs when things move.
+  const kin = names.map((name, k) => new Set([k, names.indexOf(bones[name][0]), ...names.map((other, j) => (bones[other][0] === name ? j : -1))]));
   points.forEach(([x, y, z], i) => {
     const near = new Map();
-    for (const p of solid) {
-      const d = Math.max(0, segment(x, y, z, p));
+    const found = solid.map((p) => [names.indexOf(p.bone), Math.max(0, segment(x, y, z, p))]);
+    const own = found.reduce((best, f) => (f[1] < best[1] ? f : best))[0];
+    for (const [k, d] of found) {
+      if (!kin[own].has(k)) continue;
       const w = 1 / (d + 0.012) ** 4;
-      const k = names.indexOf(p.bone);
       near.set(k, Math.max(near.get(k) ?? 0, w));
     }
     const top = [...near].sort((a, b) => b[1] - a[1]).slice(0, 4);
@@ -214,6 +240,28 @@ export function body({ bones, prims, hollows = [], skin, cell = 0.02, blend = 0.
     colors[i * 3] *= 1 - dark * 0.82;
     colors[i * 3 + 1] *= 1 - dark * 0.95;
     colors[i * 3 + 2] *= 1 - dark * 0.95;
+  });
+  // What is left of the person: rags keep their own colour, and where the change has torn
+  // through, the flesh is red and open.
+  const tint = new THREE.Color();
+  points.forEach(([x, y, z], i) => {
+    for (const [wx, wy, wz, r] of wounds) {
+      const d = Math.hypot(x - wx, y - wy, z - wz) / r + (noise(x * 23, y * 23, z * 23) - 0.5) * 0.9;
+      if (d >= 1) continue;
+      const k = Math.min(1, (1 - d) * 3);
+      tint.set(noise(x * 40, y * 14, z * 40) > 0.55 ? 0x8a1510 : 0x3a0605);
+      if (noise(x * 21, y * 60, z * 21) > 0.72) tint.set(0xa8766a);
+      [tint.r, tint.g, tint.b].forEach((c, n) => { colors[i * 3 + n] += (c - colors[i * 3 + n]) * k; });
+    }
+    for (const cloth of clothes) {
+      const torn = (noise(x * 11, y * 11, z * 11) - 0.5) * 0.16 + (noise(x * 37, y * 37, z * 37) - 0.5) * 0.06;
+      if (!cloth.on(x, y + torn, z)) continue;
+      if (noise(x * 9 + 3, y * 7, z * 9) < (cloth.holes ?? 0.24)) continue;
+      tint.set(cloth.color).multiplyScalar(0.6 + noise(x * 130, y * 22, z * 130) * 0.55 + noise(x * 6, y * 6, z * 6) * 0.3);
+      if (noise(x * 8, y * 8 + 9, z * 8) > 0.68) tint.lerp(new THREE.Color(0x2a0503), 0.75);
+      colors.set([tint.r, tint.g, tint.b], i * 3);
+      break;
+    }
   });
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(joints, 4));
