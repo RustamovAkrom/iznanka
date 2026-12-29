@@ -1,6 +1,6 @@
 // No monsters. Only small things that happen where you are not looking.
 import * as THREE from 'three';
-import { footstep, whisper, thud, knock, heartbeat } from './audio.js';
+import { footstep, whisper, thud, knock } from './audio.js';
 import { switchLamp, CELL, SIZE } from './scene.js';
 
 const THOUGHTS = ['Не оборачивайся.', 'Кто-то только что перестал дышать.', 'Здесь было два шага. Твой один.',
@@ -12,7 +12,6 @@ const toward = new THREE.Vector3();
 export function createPresence(world, config, say) {
   let level = 0.1;
   let timer = 9;
-  let beat = 0;
   let stare = 0;
   let echo = 0;
   let wasWalking = false;
@@ -87,7 +86,7 @@ export function createPresence(world, config, say) {
   return {
     get level() { return level; },
     /** `found` raises the attention paid to the player as notes are collected. */
-    update(dt, player, walking, found) {
+    update(dt, player, walking, found, still = false) {
       level += (Math.min(1, 0.15 + found * 0.22 + (config.dark ? 0.25 : 0)) - level) * dt * 0.2;
       // Your steps go on for a moment after you stop.
       if (wasWalking && !walking && Math.random() < 0.3 + level * 0.3) echo = 2;
@@ -97,7 +96,7 @@ export function createPresence(world, config, say) {
         if (echo > 1) footstep(config.surface, behindPan(), 0.45, 0.95);
         echo = 0;
       }
-      timer -= dt;
+      if (!still) timer -= dt;
       if (timer <= 0) {
         timer = 14 - level * 8 + Math.random() * 10;
         const start = Math.floor(Math.random() * events.length);
@@ -114,8 +113,6 @@ export function createPresence(world, config, say) {
           }
         }
       }
-      beat -= dt;
-      if (level > 0.45 && beat <= 0) { heartbeat((level - 0.4) * 0.8); beat = 1.3 - level * 0.45; }
       for (const [i, left] of darkened) {
         if (left - dt > 0) darkened.set(i, left - dt);
         else { darkened.delete(i); switchLamp(world.lamps, i, true); }

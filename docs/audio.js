@@ -7,6 +7,8 @@ let wet = null;
 let level = null;
 let score = null;
 let noise = null;
+let bed = null; // the level's constant sound, which can fall silent on its own
+let dread = null;
 
 export function startAudio(volume) {
   if (!ctx) {
@@ -68,15 +70,21 @@ export function playLevel(config, index) {
   wet = ctx.createConvolver();
   wet.buffer = impulse(config.reverb);
   wet.connect(bus);
+  bed = ctx.createGain();
+  bed.connect(bus);
+  const air = ctx.createConvolver();
+  air.buffer = wet.buffer;
+  air.connect(bed);
+  dread = null;
 
   // Room tone: mains hum and moving air.
-  if (config.hum) { tone('sine', config.hum, 0.035, bus); tone('triangle', config.hum * 2.01, 0.008, bus); }
-  hiss(bus, 'lowpass', 260, 0.5, 0.05).s.start();
+  if (config.hum) { tone('sine', config.hum, 0.035, bed); tone('triangle', config.hum * 2.01, 0.008, bed); }
+  hiss(bed, 'lowpass', 260, 0.5, 0.05).s.start();
   // A low drone that beats against itself.
   const low = 36 + index * 2.5;
-  tone('sine', low, 0.045, bus);
-  tone('sine', low + 0.35, 0.045, bus);
-  score = createScore(ctx, index, [bus, wet]);
+  tone('sine', low, 0.045, bed);
+  tone('sine', low + 0.35, 0.045, bed);
+  score = createScore(ctx, index, [bed, air]);
 }
 
 /** One soft, slightly detuned note of the level's slow melody. */
@@ -196,8 +204,8 @@ let drum = 0;
 export function updateForest(dt, gust, danger) {
   if (!bus || ctx.state !== 'running') return;
   if (forest?.bus !== bus) {
-    const wind = hiss(bus, 'bandpass', 420, 0.7, 0);
-    const insects = hiss(bus, 'bandpass', 5200, 18, 0);
+    const wind = hiss(bed, 'bandpass', 420, 0.7, 0);
+    const insects = hiss(bed, 'bandpass', 5200, 18, 0);
     wind.s.start();
     insects.s.start();
     forest = { bus, wind, insects };
@@ -216,4 +224,38 @@ export function updateForest(dt, gust, danger) {
     burst('lowpass', 150, 3, 0.4 * danger, 0.12, 0, 0.16);
     drum = 0.78 - danger * 0.45;
   }
+}
+
+/** Fades the room's own sound to `level`: silence is what a scare falls into. */
+export function duck(level, seconds) {
+  if (bed) bed.gain.setTargetAtTime(level, ctx.currentTime, seconds / 3);
+}
+
+/** Two high voices a hair apart over a slow sub: felt as unease before it is heard. */
+export function tension(amount) {
+  if (!bus || ctx.state !== 'running') return;
+  if (!dread) {
+    const out = ctx.createGain();
+    out.gain.value = 0;
+    out.connect(bus);
+    tone('sine', 31, 0.5, out);
+    tone('sine', 1480, 0.012, out);
+    tone('sine', 1567, 0.012, out);
+    dread = out;
+  }
+  dread.gain.setTargetAtTime(amount * amount * 0.16, ctx.currentTime, 0.7);
+}
+
+/** One breath in and out, close to the ear. */
+export function breath(pan, strength) {
+  if (!bus || ctx.state !== 'running') return;
+  burst('bandpass', 1500, 1.4, 0.16 * strength, 0.5, pan);
+  burst('bandpass', 750, 1.2, 0.22 * strength, 0.75, pan, 0.6);
+}
+
+/** A short dissonant swell: the moment something is seen. */
+export function sting(strength) {
+  if (!bus || ctx.state !== 'running') return;
+  [233, 247, 466, 698].forEach((f) => ping(f, 1.4, 0.07 * strength, 0, 0.94));
+  burst('lowpass', 60, 2, 0.9 * strength, 0.6);
 }

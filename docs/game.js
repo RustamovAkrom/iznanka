@@ -12,6 +12,7 @@ import { createSurvival } from './survival.js';
 import { createLife } from './life.js';
 import { createObjective } from './objectives.js';
 import { createHunt } from './hunt.js';
+import { createFear } from './fear.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'iznanka';
@@ -121,6 +122,8 @@ function load(index) {
   $('healthRow').hidden = !world.hunt;
   $('blood').style.opacity = 0;
   $('crouch').hidden = !world.hunt;
+  world.fear = createFear(world, say, { calm: () => save.calm });
+  $('dread').style.opacity = 0;
   world.objective = createObjective(world, index, layout.notes, layout.start, say);
   Object.assign(player, { x: layout.start.x, z: layout.start.z, y: 0, vx: 0, vy: 0, vz: 0, pitch: 0 });
   // Face whichever way has more room.
@@ -251,6 +254,7 @@ function wild(dt, walking) {
   $('health').value = hunt.state.health;
   if (hiding && hunt.state.danger > 0) $('hint').textContent = 'Ты скрыт в папоротнике';
   if (event === 'dead') {
+    world.fear.relax();
     $('blood').style.opacity = 1;
     footstep('goo', 0, 3);
     blink(world.start, 'Тебя разорвали. Ты очнулся у входа. Записки всё ещё при тебе.');
@@ -323,6 +327,7 @@ function survive(dt) {
   const sick = world.goo.some((g) => Math.hypot(player.x - g.x, player.z - g.z) < g.r + 1.5);
   const event = survival.update(dt, time, player, { running: player.running, dark: world.config.dark, torchOn: torch.intensity > 0, sick });
   if (event === 'noclip') blink(survival.somewhere(), 'Ты прошёл сквозь стену. Это другое место. Или то же самое.');
+  if (event === 'faint') world.fear.relax();
   if (event === 'faint') blink(world.start, 'Ты очнулся там же, где вошёл. Записки всё ещё при тебе.');
   for (const key of ['sanity', 'stamina', 'battery']) $(key).value = survival.state[key];
   $('batteryRow').hidden = !world.config.dark && torch.intensity === 0;
@@ -349,7 +354,8 @@ function frame(now) {
     world.time.value = save.calm ? 0 : time;
     world.dust.position.set(Math.sin(time * 0.11) * 0.4, Math.sin(time * 0.17) * 0.12, Math.cos(time * 0.09) * 0.4);
     $('capture').hidden = isTouch || locked();
-    world.presence.update(dt, player, walking, world.found);
+    world.presence.update(dt, player, walking, world.found, world.fear.still);
+    if (!changing) world.fear.update(dt, player, { sanity: world.survival.state.sanity, exhausted: world.survival.state.tired });
     updateAudio(world.presence.level);
   } else {
     // Behind the menu the camera slowly looks around.
@@ -366,7 +372,7 @@ function frame(now) {
   const fov = 74 + (save.calm ? 0 : Math.sin(time * 1.3) * lost * 5);
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   world.water?.reflect(renderer, world.scene, camera, world.surfaces, time);
-  draw(dt, time, running ? Math.max(world.presence.level, lost) : 0.2, save.calm);
+  draw(dt, time, running ? Math.max(world.presence.level, world.fear.menace, lost) : 0.2, save.calm);
 }
 
 function openMenu() {
@@ -424,6 +430,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && run
 openMenu();
 load(Math.min(save.unlocked, LEVELS.length - 1));
 requestAnimationFrame(frame);
+
 
 
 

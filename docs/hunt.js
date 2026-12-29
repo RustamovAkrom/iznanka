@@ -69,6 +69,20 @@ export function createHunt(scene, grid, start, say) {
   return {
     state,
     animals,
+    /** The director sends one towards the player; it still has to find them. */
+    nudge(player) {
+      const a = animals.filter((x) => x.mode !== 'chase').sort((p, q) => Math.hypot(p.x - player.x, p.z - player.z) - Math.hypot(q.x - player.x, q.z - player.z))[0];
+      if (!a) return;
+      a.mode = 'search';
+      a.goal = { x: player.x + (Math.random() - 0.5) * 16, z: player.z + (Math.random() - 0.5) * 16 };
+      a.way = null;
+      a.memory = 22;
+    },
+    /** After a long chase they give up for a while. */
+    retreat() {
+      grace = 9;
+      for (const a of animals) Object.assign(a, { mode: 'wander', alert: 0, goal: far(), way: null });
+    },
     /** A loud thing happened at `at`, audible within `radius` metres. */
     noise(at, radius) {
       for (const a of animals) {

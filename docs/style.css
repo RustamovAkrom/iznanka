@@ -51,5 +51,6 @@ body.playing button { cursor: pointer; }
 #hint { position: fixed; left: 50%; top: calc(50% + 18px); translate: -50% 0; font-size: 14px; color: var(--accent);
   text-shadow: 0 0 6px #000; pointer-events: none; white-space: nowrap; }
 #menu:not([hidden]) ~ #hint, body:not(.playing) #hint { display: none; }
+#dread { position: fixed; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 38%, #000 100%); }
 #blood { position: fixed; inset: 0; opacity: 0; pointer-events: none; }
 #crouch[hidden] { display: none; }
