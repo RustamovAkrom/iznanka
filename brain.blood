@@ -7,7 +7,7 @@ namespace liminal
 /// health, danger, events, then for each hunter: x, z, yaw, stride, speed, rage, bite, sounds, mode;
 /// the flyer: x, height, z, yaw, flap, sounds; each grazer: x, z, yaw, stride, sounds.
 pub const PACK_OUT: u64 = 73
-pub const FEAR_OUT: u64 = 29
+pub const FEAR_OUT: u64 = 34
 
 fn bit(flag: f64) -> bool { flag != 0.0 }
 
@@ -144,6 +144,11 @@ pub fn fear_step(handle: u64, grid: [u8], seen: [f64], mut out: [f64]) {
     out[26] = f.spot.z
     out[27] = f.spot_yaw
     out[28] = f.variant.to_f64()
+    out[29] = flag(f.hunt.on)
+    out[30] = f.hunt.at.x
+    out[31] = f.hunt.at.z
+    out[32] = c.chase.to_f64()
+    out[33] = c.stomp
     std.hot.box_put(handle, move f)
 }
 

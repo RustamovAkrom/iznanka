@@ -1,0 +1,130 @@
+namespace liminal
+
+// The chase: something tall comes out of the dark behind the player and runs them down.
+// It is faster than a walk and slower than a sprint, and breath does not last, so the way
+// out is corners and nerve. Survive long enough and it is simply gone.
+
+pub const CHASE_NONE: u64 = 0
+pub const CHASE_BEGINS: u64 = 1
+pub const CHASE_CAUGHT: u64 = 2
+pub const CHASE_ESCAPED: u64 = 3
+
+/// Seconds it stands screaming before it moves: the player's head start.
+pub const WINDUP: f64 = 1.4
+pub const CHASE_TIME: f64 = 15.0
+pub const CATCH: f64 = 1.1
+
+pub struct Chase {
+    on: bool = false
+    at: Spot
+    way: Spot
+    think: f64 = 0.0
+    age: f64 = 0.0
+    stride: f64 = 0.0
+    /// Seconds of peace before the next one.
+    wait: f64
+}
+
+pub struct ChaseCues { event: u64 = 0, stomp: f64 = 0.0 }
+
+pub fn Chase.new(mut r: Rng) -> Chase {
+    let nowhere = Spot { x: 0.0, z: 0.0 }
+    let wait = r.between(30.0, 45.0)
+    Chase { at: nowhere, way: nowhere, wait }
+}
+
+/// How many cells a walker needs from one point to the other, if there is a way at all.
+pub fn walk_length(grid: [u8], from: Spot, to: Spot) -> Option<u64> {
+    let source = cell_of(from)
+    let goal = cell_of(to)
+    if !open(grid[source]) || !open(grid[goal]) { return .None }
+    let steps: Vec<u64> = Vec.filled(SIZE * SIZE, std.u64.MAX)
+    let queue: Vec<u64> = []
+    steps[source] = 0
+    queue.push(source)
+    loop (head: u64 = 0) {
+        if head >= queue.len() { break .None }
+        let at = queue.get_cloned(head) ?? 0
+        if at == goal { break .Some(steps[at]) }
+        let around: [u64; 4] = [at - 1, at + 1, at - SIZE, at + SIZE]
+        for k in 0..4 {
+            let next = around[k]
+            if steps[next] != std.u64.MAX || !open(grid[next]) { continue }
+            steps[next] = steps[at] + 1
+            queue.push(next)
+        }
+        continue(head + 1)
+    }
+}
+
+/// A place behind the player, a short run away along the corridors.
+fn lair(grid: [u8], mut r: Rng, at: Spot, yaw: f64) -> Option<Spot> {
+    for attempt in 0..160 {
+        // Behind if it can be; with a wall at your back, from the side or even ahead.
+        let spread = if attempt < 60 { 1.4 } else { std.f64.PI }
+        let angle = yaw + std.f64.PI + r.between(-spread, spread)
+        let d = r.between(11.0, 20.0)
+        let p = Spot { x: at.x - std.f64.sin(angle) * d, z: at.z - std.f64.cos(angle) * d }
+        if p.x < CELL || p.z < CELL || p.x > CELL * (SIZE - 1).to_f64() || p.z > CELL * (SIZE - 1).to_f64() { continue }
+        let found = walk_length(grid, p, at)
+        let .Some(n) = found else { continue }
+        if n >= 2 && n <= 12 { return .Some(p) }
+    }
+    .None
+}
+
+pub fn Chase.stop(mut c: Chase, wait: f64) {
+    c.on = false
+    c.wait = wait
+}
+
+/// `allowed` is false where other things already hunt.
+pub fn Chase.step(mut c: Chase, grid: [u8], mut r: Rng, at: Spot, yaw: f64, allowed: bool, dt: f64) -> ChaseCues {
+    let cues = ChaseCues {}
+    if !c.on {
+        if !allowed { return cues }
+        c.wait -= dt
+        if c.wait > 0.0 { return cues }
+        let found = lair(grid, mut r, at, yaw)
+        let .Some(p) = found else {
+            c.wait = 3.0
+            return cues
+        }
+        c.on = true
+        c.at = p
+        c.way = p
+        c.think = 0.0
+        c.age = 0.0
+        c.stride = 0.0
+        cues.event = CHASE_BEGINS
+        return cues
+    }
+    c.age += dt
+    if distance(c.at, at) < CATCH {
+        c.stop(r.between(55.0, 80.0))
+        cues.event = CHASE_CAUGHT
+        return cues
+    }
+    if c.age >= CHASE_TIME {
+        c.stop(r.between(45.0, 70.0))
+        cues.event = CHASE_ESCAPED
+        return cues
+    }
+    if c.age < WINDUP { return cues }
+    c.think -= dt
+    if c.think <= 0.0 || distance(c.at, c.way) < 0.3 {
+        c.way = toward(grid, c.at, at)
+        c.think = 0.25
+    }
+    // It gathers speed the longer it runs.
+    let speed = std.f64.min(5.7, 3.9 + (c.age - WINDUP) * 0.2)
+    let gap = std.f64.max(distance(c.at, c.way), 0.001)
+    let pace = std.f64.min(gap, speed * dt)
+    c.at = Spot { x: c.at.x + (c.way.x - c.at.x) / gap * pace, z: c.at.z + (c.way.z - c.at.z) / gap * pace }
+    c.stride += pace
+    if c.stride >= 1.15 {
+        c.stride -= 1.15
+        cues.stomp = std.f64.clamp(1.3 - distance(c.at, at) / 22.0, 0.2, 1.2)
+    }
+    cues
+}

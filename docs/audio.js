@@ -1,5 +1,13 @@
-// All sound is synthesised live with the Web Audio API.
+// No recordings: the sounds are computed in foley.js and mixed here with the Web Audio API.
 import { createScore } from './music.js';
+import { RECIPES } from './foley.js';
+
+const RATE = 32000;
+const bank = new Map();
+let muffle = null; // distant things lose their high end
+let far = 6;
+let frantic = null;
+let levelIndex = 0;
 let ctx = null;
 let master = null;
 let bus = null; // everything belonging to the current level
@@ -15,7 +23,14 @@ export function startAudio(volume) {
     ctx = new AudioContext();
     master = ctx.createGain();
     const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -16;
+    limiter.ratio.value = 8;
+    limiter.attack.value = 0.004;
     master.connect(limiter).connect(ctx.destination);
+    // One sound at a time between frames, so entering does not freeze the page.
+    const names = Object.keys(RECIPES);
+    const render = () => { const name = names.shift(); if (name) { buffers(name); setTimeout(render, 30); } };
+    setTimeout(render, 0);
     noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const data = noise.getChannelData(0);
     for (let i = 0; i < data.length; i += 1) data[i] = Math.random() * 2 - 1;
@@ -26,6 +41,42 @@ export function startAudio(volume) {
 
 export function setVolume(v) { if (master) master.gain.value = v; }
 export function pauseAudio(paused) { if (ctx) ctx[paused ? 'suspend' : 'resume'](); }
+
+/** The variants of one sound, computed the first time they are wanted. */
+function buffers(name) {
+  if (!bank.has(name)) {
+    bank.set(name, RECIPES[name](RATE).map((data) => {
+      const buffer = ctx.createBuffer(1, data.length, RATE);
+      buffer.copyToChannel(data, 0);
+      return buffer;
+    }));
+  }
+  return bank.get(name);
+}
+
+/** Plays a library sound. `distance` from 0 (at your ear) to 1 (somewhere far in the building). */
+export function play(name, { gain = 1, pan = 0, rate = 1, delay = 0, distance = 0, variant, jitter = 0.06 } = {}) {
+  if (!bus || ctx.state !== 'running') return;
+  const list = buffers(name);
+  const source = ctx.createBufferSource();
+  source.buffer = list[(variant ?? Math.floor(Math.random() * list.length)) % list.length];
+  source.playbackRate.value = rate * (1 + (Math.random() - 0.5) * jitter);
+  const level = ctx.createGain();
+  level.gain.value = gain;
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 16000 * (1 - distance) ** 2 + 700;
+  const side = ctx.createStereoPanner();
+  side.pan.value = Math.max(-1, Math.min(1, pan));
+  source.connect(filter).connect(level).connect(side);
+  const dry = ctx.createGain();
+  dry.gain.value = 1 - distance * 0.75;
+  side.connect(dry).connect(bus);
+  const echo = ctx.createGain();
+  echo.gain.value = 0.25 + distance * 0.9;
+  side.connect(echo).connect(wet);
+  source.start(ctx.currentTime + delay);
+}
 
 function impulse(seconds) {
   const length = Math.floor(ctx.sampleRate * seconds);
@@ -63,12 +114,13 @@ export function playLevel(config, index) {
     setTimeout(() => old.disconnect(), 2500);
   }
   level = config;
+  levelIndex = index;
   bus = ctx.createGain();
   bus.gain.value = 0;
   bus.gain.setTargetAtTime(1, ctx.currentTime, 1.5);
   bus.connect(master);
   wet = ctx.createConvolver();
-  wet.buffer = impulse(config.reverb);
+  wet.buffer = impulse(Math.max(2.8, config.reverb));
   wet.connect(bus);
   bed = ctx.createGain();
   bed.connect(bus);
@@ -78,13 +130,45 @@ export function playLevel(config, index) {
   dread = null;
 
   // Room tone: mains hum and moving air.
-  if (config.hum) { tone('sine', config.hum, 0.035, bed); tone('triangle', config.hum * 2.01, 0.008, bed); }
+  if (config.hum) { tone('sine', config.hum, 0.02, bed); tone('triangle', config.hum * 2.01, 0.006, bed); }
   hiss(bed, 'lowpass', 260, 0.5, 0.05).s.start();
-  // A low drone that beats against itself.
-  const low = 36 + index * 2.5;
-  tone('sine', low, 0.045, bed);
-  tone('sine', low + 0.35, 0.045, bed);
-  score = createScore(ctx, index, [bed, air]);
+  // Two layers of bowed metal that drift against each other.
+  const drones = buffers('drone');
+  [[index, 1, 0.3], [index + 1, 0.5 + (index % 5) * 0.11, 0.22]].forEach(([which, rate, gain]) => {
+    const source = ctx.createBufferSource();
+    source.buffer = drones[which % drones.length];
+    source.loop = true;
+    source.playbackRate.value = rate;
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    source.connect(g).connect(bed);
+    g.connect(air);
+    source.start(0, Math.random() * 10);
+  });
+  far = 3;
+  frantic = null;
+  // The tune stays in the background: it should be doubted, not enjoyed.
+  const tune = ctx.createGain();
+  tune.gain.value = 0.55;
+  tune.connect(bed);
+  tune.connect(air);
+  score = createScore(ctx, index, [tune]);
+}
+
+/** Things heard from elsewhere in the building. Every level leans on its own few. */
+const ELSEWHERE = [
+  ['clang', 0.5], ['moan', 0.45], ['scrape', 0.4], ['creak', 0.5], ['knock', 0.7],
+  ['scream', 0.3], ['whisper', 0.8], ['giggle', 0.35], ['slam', 0.5],
+];
+
+function elsewhere() {
+  const own = score ? [0, 1, 3, 4].map((k) => ELSEWHERE[(levelIndex * 2 + k * 2 + (k > 1 ? 1 : 0)) % ELSEWHERE.length]) : ELSEWHERE;
+  // Now and then something that does not belong to this place at all.
+  const pool = Math.random() < 0.25 ? ELSEWHERE : own;
+  const [name, gain] = pool[Math.floor(Math.random() * pool.length)];
+  const pan = Math.random() * 1.8 - 0.9;
+  const times = name === 'knock' ? 3 : 1;
+  for (let i = 0; i < times; i += 1) play(name, { gain, pan, distance: 0.55 + Math.random() * 0.35, rate: 0.75 + Math.random() * 0.3, delay: i * 0.38 });
 }
 
 /** One soft, slightly detuned note of the level's slow melody. */
@@ -103,8 +187,15 @@ function note(freq, when, length, gain) {
   }
 }
 
-export function updateAudio(presence) {
-  if (score && ctx.state === 'running') score(presence);
+export function updateAudio(presence, dt = 0) {
+  if (ctx?.state !== 'running') return;
+  score?.(presence);
+  far -= dt;
+  if (bus && far <= 0) {
+    // The forest has its own voices.
+    if (!level.jungle) elsewhere();
+    far = 3.5 + Math.random() * 7 - presence * 2;
+  }
 }
 
 function panned(pan) {
@@ -134,14 +225,11 @@ export function footstep(surface, pan = 0, loud = 1, delay = 0) {
   burst('bandpass', freq * (0.85 + Math.random() * 0.3), q, gain * loud, surface === 'water' ? 0.35 : 0.13, pan, delay);
 }
 
-/** Breathy voice-like noise: vowels without words. */
-export function whisper(pan) {
-  for (let i = 0; i < 5; i += 1) burst('bandpass', 600 + Math.random() * 1900, 7, 0.22, 0.2 + Math.random() * 0.25, pan, i * 0.17);
-}
+export function whisper(pan) { play('whisper', { gain: 0.9, pan }); }
 
-export function thud(pan) { burst('lowpass', 130, 1, 0.9, 0.7, pan); burst('lowpass', 90, 1, 0.5, 0.9, pan, 0.12); }
-export function knock(pan) { for (let i = 0; i < 3; i += 1) burst('bandpass', 240, 5, 0.9, 0.16, pan, i * 0.42); }
-export function heartbeat(strength) { burst('lowpass', 70, 2, strength, 0.18); burst('lowpass', 60, 2, strength * 0.7, 0.2, 0, 0.24); }
+export function thud(pan) { play('slam', { gain: 0.9, pan, rate: 0.85 }); }
+export function knock(pan) { for (let i = 0; i < 3; i += 1) play('knock', { gain: 0.9, pan, delay: i * 0.42 }); }
+export function heartbeat(strength) { play('heart', { gain: Math.min(1, strength * 1.2), jitter: 0 }); }
 export function chime(up) {
   if (!bus) return;
   (up ? [0, 7, 12] : [0, 3]).forEach((s, i) => note(440 * 2 ** (s / 12), ctx.currentTime + i * 0.14, 2.2, 0.09));
@@ -166,35 +254,6 @@ export function ping(freq, length, gain, pan, bend = 1, delay = 0) {
   o.connect(g).connect(panned(pan));
   o.start(t);
   o.stop(t + length + 0.05);
-}
-
-/** A throat: a rough low tone that slides, trembles and breathes. */
-export function growl(from, to, length, gain, pan, rough = 27) {
-  if (!bus || ctx.state !== 'running') return;
-  const t = ctx.currentTime;
-  const o = ctx.createOscillator();
-  const lfo = ctx.createOscillator();
-  const shake = ctx.createGain();
-  const filter = ctx.createBiquadFilter();
-  const g = ctx.createGain();
-  o.type = 'sawtooth';
-  o.frequency.setValueAtTime(from, t);
-  o.frequency.exponentialRampToValueAtTime(to, t + length);
-  lfo.frequency.value = rough;
-  shake.gain.value = from * 0.3;
-  lfo.connect(shake).connect(o.frequency);
-  filter.type = 'lowpass';
-  filter.frequency.value = from * 7;
-  filter.Q.value = 3;
-  g.gain.setValueAtTime(0, t);
-  g.gain.linearRampToValueAtTime(gain, t + length * 0.18);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + length);
-  o.connect(filter).connect(g).connect(panned(pan));
-  o.start(t);
-  lfo.start(t);
-  o.stop(t + length);
-  lfo.stop(t + length);
-  burst('bandpass', from * 6, 1.5, gain * 0.5, length * 0.8, pan);
 }
 
 let forest = null;
@@ -239,23 +298,44 @@ export function tension(amount) {
     out.gain.value = 0;
     out.connect(bus);
     tone('sine', 31, 0.5, out);
-    tone('sine', 1480, 0.012, out);
-    tone('sine', 1567, 0.012, out);
+    tone('sine', 1480, 0.03, out);
+    tone('sine', 1567, 0.03, out);
     dread = out;
   }
-  dread.gain.setTargetAtTime(amount * amount * 0.16, ctx.currentTime, 0.7);
+  dread.gain.setTargetAtTime(amount * amount * 0.3, ctx.currentTime, 0.7);
+}
+
+/** The noise of being run down: metal shrieking and a drum that speeds up with nearness. */
+export function panic(amount) {
+  if (!bus || ctx.state !== 'running') return;
+  if (!frantic) {
+    if (amount <= 0) return;
+    const out = ctx.createGain();
+    out.gain.value = 0;
+    out.connect(bus);
+    for (const [name, rate, gain] of [['scrape', 1.25, 0.2], ['drone', 2.01, 0.4], ['drone', 2.13, 0.4]]) {
+      const source = ctx.createBufferSource();
+      source.buffer = buffers(name)[0];
+      source.loop = true;
+      source.playbackRate.value = rate;
+      const g = ctx.createGain();
+      g.gain.value = gain;
+      source.connect(g).connect(out);
+      source.start();
+    }
+    frantic = { out, beat: 0 };
+  }
+  frantic.out.gain.setTargetAtTime(amount * 0.8, ctx.currentTime, amount > 0 ? 0.25 : 0.8);
+  if (amount > 0 && ctx.currentTime >= frantic.beat) {
+    play('heart', { gain: 0.9, jitter: 0 });
+    frantic.beat = ctx.currentTime + 0.75 - amount * 0.4;
+  }
 }
 
 /** One breath in and out, close to the ear. */
-export function breath(pan, strength) {
-  if (!bus || ctx.state !== 'running') return;
-  burst('bandpass', 1500, 1.4, 0.16 * strength, 0.5, pan);
-  burst('bandpass', 750, 1.2, 0.22 * strength, 0.75, pan, 0.6);
-}
+export function breath(pan, strength) { play('breath', { gain: Math.min(1, strength), pan }); }
 
-/** A short dissonant swell: the moment something is seen. */
+/** The blow of seeing something. */
 export function sting(strength) {
-  if (!bus || ctx.state !== 'running') return;
-  [233, 247, 466, 698].forEach((f) => ping(f, 1.4, 0.07 * strength, 0, 0.94));
-  burst('lowpass', 60, 2, 0.9 * strength, 0.6);
+  play('blow', { gain: Math.min(1, 0.35 + strength * 0.65), rate: 0.9 + Math.random() * 0.2 });
 }

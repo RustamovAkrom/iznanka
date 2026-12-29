@@ -2,7 +2,7 @@
 import { wasm, gridAt, cells } from './core.js';
 
 const PACK_OUT = 73;
-const FEAR_OUT = 29;
+const FEAR_OUT = 34;
 const inAt = wasm.blood_alloc(16 * 8, 16) >>> 0;
 const packAt = wasm.blood_alloc(PACK_OUT * 8, 16) >>> 0;
 const fearAt = wasm.blood_alloc(FEAR_OUT * 8, 16) >>> 0;

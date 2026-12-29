@@ -203,3 +203,68 @@ test "new scares are placed where they can be seen" {
     assert face.0.z > 87.9 && face.0.z < 88.3
     assert face.1 == 0.0
 }
+
+test "the chase starts behind the player, gives a head start and catches who stands still" {
+    let grid = field()
+    let r = Rng.new(5)
+    let c = Chase.new(mut r)
+    c.wait = 0.0
+    let player = Spot { x: 100.0, z: 100.0 }
+    let first = c.step(grid, mut r, player, 0.0, true, 0.05)
+    assert first.event == CHASE_BEGINS
+    // Yaw 0 looks towards -z, so behind is +z.
+    assert c.at.z > player.z
+    let start = c.at
+    for _ in 0..20 { let _ = c.step(grid, mut r, player, 0.0, true, 0.05) }
+    assert distance(c.at, start) == 0.0
+    let caught = false
+    for _ in 0..200 {
+        let cues = c.step(grid, mut r, player, 0.0, true, 0.05)
+        if cues.event == CHASE_CAUGHT {
+            caught = true
+            break
+        }
+    }
+    assert caught
+    assert !c.on
+    assert c.wait >= 55.0
+}
+
+test "the chase gives up on a player who stays ahead of it" {
+    let grid = field()
+    let r = Rng.new(9)
+    let c = Chase.new(mut r)
+    c.wait = 0.0
+    let player = Spot { x: 60.0, z: 60.0 }
+    let _ = c.step(grid, mut r, player, 0.0, true, 0.05)
+    let escaped = false
+    for _ in 0..400 {
+        // Always just out of reach.
+        let ahead = Spot { x: c.at.x + 6.0, z: c.at.z }
+        let cues = c.step(grid, mut r, Spot { x: std.f64.min(ahead.x, 150.0), z: ahead.z }, 0.0, true, 0.05)
+        if cues.event == CHASE_ESCAPED {
+            escaped = true
+            break
+        }
+    }
+    assert escaped
+}
+
+test "nothing chases where other things hunt" {
+    let grid = field()
+    let r = Rng.new(2)
+    let c = Chase.new(mut r)
+    c.wait = 0.0
+    for _ in 0..50 { let _ = c.step(grid, mut r, Spot { x: 100.0, z: 100.0 }, 0.0, false, 0.1) }
+    assert !c.on
+}
+
+test "a player with their back to the wall is still found" {
+    let grid = field()
+    let r = Rng.new(3)
+    let c = Chase.new(mut r)
+    c.wait = 0.0
+    // In the corner, looking into the room: everything behind is outside the walls.
+    let first = c.step(grid, mut r, Spot { x: 6.0, z: 6.0 }, std.f64.PI * 1.25, true, 0.05)
+    assert first.event == CHASE_BEGINS
+}

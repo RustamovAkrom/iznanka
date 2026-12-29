@@ -54,3 +54,27 @@ body.playing button { cursor: pointer; }
 #dread { position: fixed; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 38%, #000 100%); }
 #blood { position: fixed; inset: 0; opacity: 0; pointer-events: none; }
 #crouch[hidden] { display: none; }
+
+/* The face that fills the screen for a moment when you are caught. */
+#face { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; opacity: 0; visibility: hidden; z-index: 40; }
+#face.shown { animation: face 0.9s ease-in forwards; }
+@keyframes face {
+  0% { opacity: 1; visibility: visible; transform: scale(0.8); }
+  12% { transform: scale(1.25) translate(-1%, 1%); }
+  20% { transform: scale(1.18) translate(1.5%, -1%); }
+  70% { opacity: 1; visibility: visible; transform: scale(1.45); }
+  100% { opacity: 0; visibility: hidden; transform: scale(1.7); }
+}
+
+/* Being chased: the picture shakes and reddens at the edges. */
+body.chased #view { animation: quake 0.23s steps(2) infinite; }
+body.chased #dread { box-shadow: inset 0 0 22vmax 6vmax rgb(90 0 0 / 75%); }
+@keyframes quake {
+  0% { transform: scale(1.02) translate(0.25%, -0.2%); }
+  50% { transform: scale(1.02) translate(-0.3%, 0.25%); }
+  100% { transform: scale(1.02) translate(0.2%, 0.15%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #face.shown { animation-duration: 0.5s; }
+  body.chased #view { animation: none; }
+}

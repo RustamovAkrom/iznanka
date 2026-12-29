@@ -2,12 +2,14 @@
 // When each happens, and whether, is written in Blood (fear.blood).
 import * as THREE from 'three';
 import { switchLamp } from './scene.js';
-import { duck, tension, breath, sting, footstep, thud, whisper, heartbeat } from './audio.js';
+import { duck, tension, breath, sting, footstep, thud, whisper, heartbeat, play, panic } from './audio.js';
+import { chaser, face } from './screamer.js';
 import { sfx, beast } from './sfx.js';
 import { director } from './brain.js';
 
 // As numbered in fear.blood.
 const BLACKOUT = 4, SLAM = 5, VOICE = 6, STALK = 7, WRITING = 9, ROLL = 10, RING = 11;
+const CHASE_BEGINS = 1, CHASE_CAUGHT = 2, CHASE_ESCAPED = 3;
 const CUE_STEP = 1, CUE_CREAK = 2, CUE_WHISPER = 3;
 
 const LINES = [
@@ -83,7 +85,7 @@ function figure() {
   return group;
 }
 
-export function createFear(world, say, { calm }) {
+export function createFear(world, say, { calm, caught }) {
   const { config } = world;
   const mind = director(world.index);
   const veil = document.getElementById('dread');
@@ -107,6 +109,10 @@ export function createFear(world, say, { calm }) {
   let lastRun = 0;
   for (const shape of [watcher, runner]) shape.scale.setScalar(Math.min(1.12, (config.height - 0.2) / 2.2));
 
+  const thing = chaser(config.height);
+  world.scene.add(thing.group);
+  let strobe = 0;
+  let chasing = false;
   let menace = 0;
   let still = false;
   let dark = [];
@@ -166,6 +172,53 @@ export function createFear(world, say, { calm }) {
     if (roll.t === 1 && !roll.told) { roll.told = true; sfx('plastic', ball.position, player, 1); }
   }
 
+  /** The chase itself: the figure, its footfalls, the screaming metal and the dying lights. */
+  function pursuit(dt, player, on, x, z, event, stomp) {
+    const pan = () => {
+      const dx = x - player.x;
+      const dz = z - player.z;
+      return (dx * Math.cos(player.yaw) - dz * Math.sin(player.yaw)) / (Math.hypot(dx, dz) || 1);
+    };
+    const far = Math.min(0.7, Math.hypot(x - player.x, z - player.z) / 40);
+    if (event === CHASE_BEGINS) {
+      chasing = true;
+      play('scream', { gain: 1.3, pan: pan(), distance: 0.25 });
+      play('slam', { gain: 1.2, pan: pan(), delay: 0.25 });
+      say('БЕГИ.', 2.5);
+    }
+    thing.group.visible = on;
+    document.body.classList.toggle('chased', on && !calm());
+    if (on) {
+      thing.group.position.set(x, 0, z);
+      thing.group.rotation.y = Math.atan2(player.x - x, player.z - z);
+      thing.animate(performance.now() / 1000);
+      const near = Math.max(0.35, Math.min(1, 1.25 - Math.hypot(x - player.x, z - player.z) / 18));
+      panic(near);
+      if (stomp) play('stomp', { gain: stomp, pan: pan(), distance: far });
+      if (Math.random() < dt * 0.35) play('scream', { gain: 0.8, pan: pan(), distance: far, variant: 2 });
+      // The tubes around you stutter, never faster than three times a second.
+      strobe -= dt;
+      if (strobe <= 0 && world.lamps && !calm()) {
+        strobe = 0.34;
+        const close = nearby(player).sort((a, b) => a[0] - b[0]).slice(0, 8);
+        for (const [, i] of close) if (Math.random() < 0.5) dark.push({ i, off: clock, on: clock + 0.17, out: false });
+      }
+    } else if (chasing) {
+      chasing = false;
+      panic(0);
+    }
+    if (event === CHASE_CAUGHT) {
+      face();
+      play('blow', { gain: 1.4 });
+      play('scream', { gain: 1.4, variant: 0 });
+      caught();
+    }
+    if (event === CHASE_ESCAPED) {
+      play('moan', { gain: 0.9, distance: 0.6 });
+      say('Тишина. Оно потеряло тебя.', 4);
+    }
+  }
+
   function lamps(dt) {
     clock += dt;
     dark = dark.filter((l) => {
@@ -179,12 +232,15 @@ export function createFear(world, say, { calm }) {
     get menace() { return menace; },
     /** While true, the small random happenings hold their breath too. */
     get still() { return still; },
-    free() { mind.free(); },
+    free() { panic(0); document.body.classList.remove('chased'); mind.free(); },
     /** Death or fainting earns a long rest. */
     relax() {
       mind.relax();
       menace = 0;
-      watcher.visible = eyes.visible = runner.visible = false;
+      chasing = false;
+      panic(0);
+      document.body.classList.remove('chased');
+      watcher.visible = eyes.visible = runner.visible = thing.group.visible = false;
       duck(1, 2);
       tension(0);
     },
@@ -192,10 +248,11 @@ export function createFear(world, say, { calm }) {
       lamps(dt);
       rolling(dt, player);
       const [level, unease, edges, quiet, fade, peak, cue, cueSide, cueDistance, line, air, airSide, beat, step, shock, retreat,
-        figureOn, figureX, figureZ, eyesState, eyesX, eyesZ, running, runX, runZ, spotX, spotZ, spotYaw, variant] = mind.step([dt, player.x, player.z, player.yaw, sanity, +exhausted,
+        figureOn, figureX, figureZ, eyesState, eyesX, eyesZ, running, runX, runZ, spotX, spotZ, spotYaw, variant, chaseOn, chaseX, chaseZ, chaseEvent, stomp] = mind.step([dt, player.x, player.z, player.yaw, sanity, +exhausted,
         world.hunt?.state.danger ?? 0, +!!world.hunt, +(nearby(player).length > 1), +calm()]);
       menace = level;
-      still = quiet === 1;
+      still = quiet === 1 || chaseOn === 1;
+      pursuit(dt, player, chaseOn === 1, chaseX, chaseZ, chaseEvent, stomp);
 
       watcher.visible = figureOn === 1;
       if (watcher.visible) {

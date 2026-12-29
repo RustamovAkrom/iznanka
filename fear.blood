@@ -64,6 +64,9 @@ pub struct Cues {
     step: f64 = 0.0
     sting: f64 = 0.0
     retreat: bool = false
+    /// CHASE_BEGINS, CHASE_CAUGHT or CHASE_ESCAPED.
+    chase: u64 = 0
+    stomp: f64 = 0.0
 }
 
 pub struct Fear {
@@ -94,17 +97,19 @@ pub struct Fear {
     spot: Spot
     spot_yaw: f64
     variant: u64
+    hunt: Chase
 }
 
 pub fn Fear.new(seed: u64, level: u64) -> Fear {
     let rng = Rng.new(seed)
-    let left = rng.between(20.0, 30.0)
+    let left = rng.between(8.0, 14.0)
+    let hunt = Chase.new(mut rng)
     let nowhere = Spot { x: 0.0, z: 0.0 }
     Fear {
         rng, depth: std.f64.min(1.0, level.to_f64() / 21.0), phase: QUIET, left, cue: 0.0, menace: 0.0, tension: 0.0,
         veil: 0.0, beat: 0.0, air: 0.0, chased: 0.0, last: NONE, age: 0.0, seen: 0.0,
         watcher: false, watcher_at: nowhere, eyes: false, eyes_at: nowhere, steps: 10,
-        level, runner: false, runner_from: nowhere, runner_to: nowhere, spot: nowhere, spot_yaw: 0.0, variant: 0
+        level, runner: false, runner_from: nowhere, runner_to: nowhere, spot: nowhere, spot_yaw: 0.0, variant: 0, hunt
     }
 }
 
@@ -125,6 +130,7 @@ pub fn Fear.relax(mut f: Fear) {
     f.eyes = false
     f.runner = false
     f.steps = 10
+    if f.hunt.on { f.hunt.stop(60.0) }
 }
 
 fn open_at(grid: [u8], p: Spot) -> bool {
@@ -314,6 +320,26 @@ fn props(mut f: Fear, view: Scene, dt: f64, mut cues: Cues) {
 
 pub fn Fear.step(mut f: Fear, grid: [u8], view: Scene, dt: f64) -> Cues {
     let cues = Cues {}
+    let chased = f.hunt.step(grid, mut f.rng, view.at, view.yaw, !view.forest, dt)
+    cues.chase = chased.event
+    cues.stomp = chased.stomp
+    if chased.event == CHASE_BEGINS {
+        // Everything else holds back while it runs.
+        f.watcher = false
+        f.eyes = false
+        f.runner = false
+        f.steps = 10
+        cues.duck = 1.0
+    } else if chased.event != CHASE_NONE {
+        enter(mut f, RELIEF, 14.0)
+        f.menace = if chased.event == CHASE_ESCAPED { 0.5 } else { 0.0 }
+    }
+    if f.hunt.on {
+        f.menace = 1.0
+        f.tension = 1.0
+        f.veil = 0.5
+        return cues
+    }
     f.left -= dt
     props(mut f, view, dt, mut cues)
     // Pressed for too long: the hunters lose interest, so that fear can rise again.
@@ -326,7 +352,7 @@ pub fn Fear.step(mut f: Fear, grid: [u8], view: Scene, dt: f64) -> Cues {
     }
 
     if f.phase == QUIET && f.left <= 0.0 {
-        let long = f.rng.between(18.0, 30.0) - f.depth * 8.0
+        let long = f.rng.between(11.0, 18.0) - f.depth * 5.0
         enter(mut f, BUILD, long)
         f.cue = 3.0
         if f.rng.below(2) == 0 { cues.line = 1 + f.rng.below(OMENS) }
@@ -353,11 +379,11 @@ pub fn Fear.step(mut f: Fear, grid: [u8], view: Scene, dt: f64) -> Cues {
         strike(mut f, grid, view, mut cues)
         enter(mut f, PEAK, 9.0)
     } else if f.phase == PEAK && f.left <= 0.0 {
-        let long = f.rng.between(18.0, 28.0) - f.depth * 6.0
+        let long = f.rng.between(9.0, 15.0) - f.depth * 4.0
         enter(mut f, RELIEF, long)
         if f.rng.below(100) < 35 { cues.line = OMENS + 1 + f.rng.below(AFTERS) }
     } else if f.phase == RELIEF && f.left <= 0.0 {
-        let long = f.rng.between(10.0, 24.0) - f.depth * 6.0
+        let long = f.rng.between(5.0, 11.0) - f.depth * 3.0
         enter(mut f, QUIET, long)
     }
 

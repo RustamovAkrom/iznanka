@@ -122,7 +122,7 @@ function load(index) {
   $('healthRow').hidden = !world.hunt;
   $('blood').style.opacity = 0;
   $('crouch').hidden = !world.hunt;
-  world.fear = createFear(world, say, { calm: () => save.calm });
+  world.fear = createFear(world, say, { calm: () => save.calm, caught: seized });
   $('dread').style.opacity = 0;
   world.objective = createObjective(world, index, layout.notes, layout.start, say);
   Object.assign(player, { x: layout.start.x, z: layout.start.z, y: 0, vx: 0, vy: 0, vz: 0, pitch: 0 });
@@ -273,6 +273,13 @@ function splatter() {
   $('blood').style.backgroundImage = `${spots.join(',')}, radial-gradient(ellipse at center, transparent 45%, rgb(90 0 0 / 80%) 100%)`;
 }
 
+/** The chaser got you. */
+function seized() {
+  const { state } = world.survival;
+  state.sanity = Math.max(5, state.sanity - 30);
+  blink(world.survival.somewhere(), 'Оно дотронулось до тебя. Ты не помнишь, как оказался здесь.');
+}
+
 /** The E key: whatever is in front of you. */
 function interact() {
   const offer = world.life.offer(player);
@@ -356,7 +363,7 @@ function frame(now) {
     $('capture').hidden = isTouch || locked();
     world.presence.update(dt, player, walking, world.found, world.fear.still);
     if (!changing) world.fear.update(dt, player, { sanity: world.survival.state.sanity, exhausted: world.survival.state.tired });
-    updateAudio(world.presence.level);
+    updateAudio(world.presence.level, dt);
   } else {
     // Behind the menu the camera slowly looks around.
     player.yaw += dt * 0.05;
